@@ -1,0 +1,605 @@
+#!/usr/bin/env node
+/**
+ * CLI.
+ *
+ * Four commands, each doing one thing:
+ *   smoke     — offline end-to-end proof that the machinery works (no API key)
+ *   eval      — the ablation matrix against a real model
+ *   replay    — re-derive a session from its log
+ *   sessions  — list recorded runs
+ */
+
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+import { deriveConversation } from './core/derive.ts'
+import type { SessionEvent } from './core/events.ts'
+import { SessionLog, readHeader } from './core/session.ts'
+import { deriveMessages } from './core/derive.ts'
+import type { Aggregate, TrialOutcome } from './eval/runner.ts'
+import { ABLATIONS, aggregate, runMatrix } from './eval/runner.ts'
+import { renderChartSvg, renderMarkdown } from './eval/report.ts'
+import { TASKS, taskById } from './eval/tasks.ts'
+import { composition, createAgent } from './runtime.ts'
+import { RoutedScriptedProvider, ScriptedProvider, modelFromEnv, providerFromEnv } from './llm/provider.ts'
+import type { ScriptedTurn } from './llm/provider.ts'
+
+const DATA_ROOT = resolve(process.env.HLAB_DATA ?? join(process.cwd(), 'runs'))
+
+function log(message: string): void {
+  process.stdout.write(`${message}\n`)
+}
+
+interface Flags {
+  command: string
+  positional: string[]
+  flags: Map<string, string | true>
+}
+
+function parseArgs(argv: readonly string[]): Flags {
+  const positional: string[] = []
+  const flags = new Map<string, string | true>()
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg === undefined) continue
+    if (arg.startsWith('--')) {
+      const key = arg.slice(2)
+      const next = argv[i + 1]
+      if (next !== undefined && !next.startsWith('--')) {
+        flags.set(key, next)
+        i += 1
+      } else {
+        flags.set(key, true)
+      }
+    } else {
+      positional.push(arg)
+    }
+  }
+  return { command: positional[0] ?? 'help', positional: positional.slice(1), flags }
+}
+
+function flagString(flags: Flags, key: string): string | undefined {
+  const value = flags.flags.get(key)
+  return typeof value === 'string' ? value : undefined
+}
+
+function flagNumber(flags: Flags, key: string, fallback: number): number {
+  const raw = flagString(flags, key)
+  if (raw === undefined) return fallback
+  const parsed = Number(raw)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+/* ------------------------------------------------------------------ smoke -- */
+
+/** A fixed plan for `bugfix-add`: observe, read, patch, verify. */
+const SMOKE_PLAN: ScriptedTurn[] = [
+  { kind: 'tools', toolUses: [{ name: 'bash', input: { command: 'node --test 2>&1 || true' } }] },
+  { kind: 'tools', toolUses: [{ name: 'read', input: { path: 'math.js' } }] },
+  {
+    kind: 'tools',
+    toolUses: [{ name: 'edit', input: { path: 'math.js', old: 'a - b', new: 'a + b' } }],
+  },
+  { kind: 'tools', toolUses: [{ name: 'bash', input: { command: 'node --test' } }] },
+  { kind: 'text', text: 'The defect was a wrong operator in add(); node --test now passes.' },
+]
+
+async function commandSmoke(): Promise<number> {
+  const task = taskById('bugfix-add')
+  log('harness-lab smoke — offline, deterministic, no API key required')
+  log(`task: ${task.id} (${task.category})`)
+  log('')
+
+  const outcomes = await runMatrix({
+    tasks: [task],
+    ablations: [ABLATIONS[0]!],
+    trials: 1,
+    workRoot: join(DATA_ROOT, 'work'),
+    sessionRoot: join(DATA_ROOT, 'sessions'),
+    model: 'scripted-1',
+    providerFactory: () => new ScriptedProvider(SMOKE_PLAN),
+    onProgress: (message) => log(message),
+  })
+
+  const outcome = outcomes[0]
+  if (outcome === undefined) {
+    log('smoke failed: no outcome recorded')
+    return 1
+  }
+
+  log('')
+  log(`  steps        ${outcome.steps}`)
+  log(`  tool calls   ${outcome.toolCalls}`)
+  log(`  stop reason  ${outcome.stopKind}`)
+  log(`  verdict      ${outcome.pass ? 'PASS' : 'FAIL'} — ${outcome.detail.split('\n')[0]}`)
+  log(`  session      ${outcome.sessionDir}`)
+  log('')
+  log('The agent observed a failure, read the source, applied a patch, and verified it.')
+
+  if (!outcome.pass) return 1
+  log('')
+  log(`Next: hlab replay ${outcome.sessionDir}`)
+  return 0
+}
+
+/* ------------------------------------------------------------------- eval -- */
+
+async function commandEval(flags: Flags): Promise<number> {
+  const trials = flagNumber(flags, 'trials', 3)
+  const taskFilter = flagString(flags, 'task')
+  const configFilter = flagString(flags, 'config')
+  const outDir = resolve(flagString(flags, 'out') ?? join(DATA_ROOT, 'results'))
+
+  const tasks = taskFilter === undefined ? TASKS : [taskById(taskFilter)]
+  const ablations =
+    configFilter === undefined ? ABLATIONS : ABLATIONS.filter((a) => a.id === configFilter)
+  if (ablations.length === 0) {
+    log(`unknown config. available: ${ABLATIONS.map((a) => a.id).join(', ')}`)
+    return 1
+  }
+
+  const model = modelFromEnv()
+  let provider
+  try {
+    provider = providerFromEnv()
+  } catch (error) {
+    log((error as Error).message)
+    return 1
+  }
+
+  log(`harness-lab eval — ${tasks.length} tasks × ${ablations.length} configs × ${trials} trials`)
+  log(`model: ${model}`)
+  log('')
+
+  const started = Date.now()
+  const outcomes = await runMatrix({
+    tasks,
+    ablations,
+    trials,
+    workRoot: join(DATA_ROOT, 'work'),
+    sessionRoot: join(DATA_ROOT, 'sessions'),
+    model,
+    providerFactory: () => providerFromEnv(),
+    onProgress: (message) => log(message),
+  })
+  void provider
+
+  const aggregates = aggregate(outcomes, ablations, trials)
+  mkdirSync(outDir, { recursive: true })
+
+  const meta = {
+    model,
+    trials,
+    tasks: tasks.length,
+    provider: 'openai-compatible',
+    generatedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+  }
+
+  writeFileSync(join(outDir, 'trials.json'), `${JSON.stringify(outcomes, null, 2)}\n`, 'utf8')
+  writeFileSync(join(outDir, 'summary.json'), `${JSON.stringify(aggregates, null, 2)}\n`, 'utf8')
+  writeFileSync(join(outDir, 'report.md'), renderMarkdown(aggregates, outcomes, meta), 'utf8')
+  writeFileSync(join(outDir, 'chart.svg'), renderChartSvg(aggregates), 'utf8')
+
+  log('')
+  log(renderSuccessTable(aggregates, trials))
+  log('')
+  log(`wrote ${join(outDir, 'report.md')}`)
+  log(`wrote ${join(outDir, 'chart.svg')}`)
+  log(`elapsed ${((Date.now() - started) / 1000).toFixed(0)}s`)
+  return 0
+}
+
+function renderSuccessTable(aggregates: readonly Aggregate[], trials: number): string {
+  const rows = aggregates.map(
+    (a) =>
+      `  ${a.label.padEnd(18)} pass^${trials}: ${(a.passHatK * 100).toFixed(0).padStart(3)}%` +
+      `   trials: ${String(a.passes).padStart(2)}/${a.runs}` +
+      `   peak ctx: ${Math.round(a.meanPeakContextTokens).toLocaleString().padStart(6)}` +
+      `   tools/run: ${a.meanToolCalls.toFixed(1)}`,
+  )
+  return ['success', ...rows].join('\n')
+}
+
+/* ----------------------------------------------------------------- replay -- */
+
+function formatEvent(event: SessionEvent): string {
+  const seq = String(event.seq).padStart(3, ' ')
+  switch (event.type) {
+    case 'session/start':
+      return `${seq} session/start  model=${event.model} task=${event.task}`
+    case 'system/message':
+      return `${seq} system/message (${event.text.length} chars)`
+    case 'turn/start':
+      return `${seq} turn/start     ${event.turnId}: ${event.input.slice(0, 70)}`
+    case 'step/start':
+      return `${seq} step/start     ${event.stepId}`
+    case 'request/header':
+      return `${seq} request/header ${event.injectedToolCount} tools, ~${event.approxPromptTokens} tok, digest ${event.contextDigest}`
+    case 'assistant/message': {
+      const calls = event.toolUses.map((u) => u.name).join(', ')
+      return `${seq} assistant      ${event.toolUses.length === 0 ? `"${event.text.slice(0, 60)}"` : `calls: ${calls}`}`
+    }
+    case 'tool/call':
+      return `${seq} tool/call      ${event.name}(${JSON.stringify(event.input).slice(0, 60)})`
+    case 'tool/result':
+      return `${seq} tool/result    ${event.name} ok=${event.ok} ${event.durationMs}ms`
+    case 'compaction/mark':
+      return `${seq} compaction     covers #${event.covers[0]}-#${event.covers[1]} (~${event.approxTokensBefore} → ~${event.approxTokensAfter} tok)`
+    case 'turn/end':
+      return `${seq} turn/end       ${event.reason.kind}${event.reason.kind === 'budget' ? `:${event.reason.dim}` : ''}`
+    default:
+      return `${seq} ${(event as SessionEvent).type}`
+  }
+}
+
+function commandReplay(positional: readonly string[]): number {
+  const target = positional[0]
+  if (target === undefined) {
+    log('usage: hlab replay <session-dir>')
+    return 1
+  }
+  const dir = resolve(target)
+  if (!existsSync(join(dir, 'events.jsonl'))) {
+    log(`not a session directory: ${dir}`)
+    return 1
+  }
+
+  const header = readHeader(dir)
+  const { log: session, recoveredBytes } = SessionLog.open(dir)
+  log(`session ${header.id}`)
+  log(`task    ${header.task}`)
+  log(`model   ${header.model}`)
+  log(`events  ${session.all().length}${recoveredBytes > 0 ? ` (recovered ${recoveredBytes}B from a torn tail)` : ''}`)
+  log('')
+  for (const event of session.all()) log(formatEvent(event))
+  session.close()
+
+  const { messages } = deriveConversation(session.all())
+  log('')
+  log(`projection: ${messages.length} messages`)
+  log(`  roles: ${messages.map((m) => m.role).join(' ')}`)
+  const last = messages[messages.length - 1]
+  if (last !== undefined) {
+    const text = last.blocks
+      .map((b) => (b.type === 'text' ? b.text : b.type === 'tool_result' ? b.content : b.type))
+      .join(' ')
+    log(`  last: ${text.slice(0, 200)}`)
+  }
+  return 0
+}
+
+/* ----------------------------------------------------------------- resume -- */
+
+async function commandResume(positional: readonly string[]): Promise<number> {
+  const target = positional[0]
+  if (target === undefined) {
+    log('usage: hlab resume <session-dir>')
+    return 1
+  }
+  const dir = resolve(target)
+  if (!existsSync(join(dir, 'events.jsonl'))) {
+    log(`not a session directory: ${dir}`)
+    return 1
+  }
+
+  const header = readHeader(dir)
+  if (!existsSync(header.cwd)) {
+    log(`the recorded workspace no longer exists: ${header.cwd}`)
+    return 1
+  }
+
+  const { log: session, recoveredBytes } = SessionLog.open(dir)
+  const provider = providerFromEnv()
+  const agent = await createAgent({
+    log: session,
+    workspace: header.cwd,
+    composition: composition({ provider }),
+    config: { model: header.model },
+    onEvent: (event) => log(`  ${formatEvent(event)}`),
+  })
+
+  const recovery = agent.loop.pendingRecovery()
+  log(`resuming ${header.id}`)
+  log(`workspace ${header.cwd}`)
+  log(
+    recovery.interruptedTurnId === undefined
+      ? 'no interrupted turn found; starting a continuation turn'
+      : `interrupted turn ${recovery.interruptedTurnId} · ${recovery.steps} steps, ${recovery.toolCalls} tool calls already recorded`,
+  )
+  if (recoveredBytes > 0) log(`recovered ${recoveredBytes}B from a torn tail`)
+  log('')
+
+  const metrics = await agent.loop.resume()
+  log('')
+  log(
+    metrics.interruptedTurnId === undefined
+      ? `continued: ${metrics.reason.kind} · ${metrics.steps} steps`
+      : `closed ${metrics.interruptedTurnId} as interrupted, then ${metrics.reason.kind} in ${metrics.steps} steps`,
+  )
+  log(`session: ${dir}`)
+  return 0
+}
+
+/* --------------------------------------------------------------- sessions -- */
+
+function commandSessions(): number {
+  const dirs = SessionLog.list(join(DATA_ROOT, 'sessions'))
+  if (dirs.length === 0) {
+    log(`no sessions under ${join(DATA_ROOT, 'sessions')}`)
+    return 0
+  }
+  for (const dir of dirs) {
+    const header = readHeader(dir)
+    log(`${header.id}  ${header.task.padEnd(18)} ${header.model}  ${dir}`)
+  }
+  return 0
+}
+
+/* --------------------------------------------------------- subagent demo -- */
+
+const DEMO_LINES = 400
+
+function demoWorkspace(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'hlab-subdemo-'))
+  const body = Array.from({ length: DEMO_LINES }, (_, i) => `line ${i}: ${'x'.repeat(60)}`).join('\n')
+  writeFileSync(join(dir, 'big.txt'), `${body}\n`)
+  return dir
+}
+
+/** Ten reads plus a verdict: the shape of a context-heavy investigation. */
+function investigationPlan(verdict: string): ScriptedTurn[] {
+  const plan: ScriptedTurn[] = Array.from({ length: 10 }, () => ({
+    kind: 'tools' as const,
+    toolUses: [{ name: 'read', input: { path: 'big.txt' } }],
+  }))
+  plan.push({ kind: 'text', text: verdict })
+  return plan
+}
+
+async function measureInline(): Promise<{ peak: number; parentTokens: number; childTokens: number; steps: number; subagents: number; verdict: string }> {
+  const workspace = demoWorkspace()
+  const log = SessionLog.create(join(workspace, 'sessions'), {
+    id: 'inline', createdAt: Date.now(), task: 'inline', cwd: workspace,
+    config: {}, harnessVersion: '0.2.0', provider: 'scripted', model: 'scripted-1',
+  })
+  const agent = await createAgent({
+    log, workspace,
+    composition: composition({
+      provider: new RoutedScriptedProvider([
+        { match: 'INLINE', plan: investigationPlan('It has 400 lines.') },
+      ]),
+    }),
+    config: { model: 'scripted-1', maxStepsPerTurn: 30 },
+  })
+  const metrics = await agent.loop.run('INLINE: read big.txt and report its line count')
+  await agent.dispose()
+  return {
+    peak: metrics.peakContextTokens,
+    parentTokens: metrics.usage.inputTokens,
+    childTokens: 0,
+    steps: metrics.steps,
+    subagents: 0,
+    verdict: 'It has 400 lines.',
+  }
+}
+
+async function measureDelegated(): Promise<{ peak: number; parentTokens: number; childTokens: number; steps: number; subagents: number; verdict: string }> {
+  const workspace = demoWorkspace()
+  const log = SessionLog.create(join(workspace, 'sessions'), {
+    id: 'delegated', createdAt: Date.now(), task: 'delegated', cwd: workspace,
+    config: {}, harnessVersion: '0.2.0', provider: 'scripted', model: 'scripted-1',
+  })
+  const agent = await createAgent({
+    log, workspace,
+    composition: composition({
+      provider: new RoutedScriptedProvider([
+        {
+          match: 'PARENT',
+          plan: [
+            { kind: 'tools', toolUses: [{ name: 'task', input: { prompt: 'CHILD: count the lines in big.txt' } }] },
+            { kind: 'text', text: 'The subagent reported the line count.' },
+          ],
+        },
+        { match: 'CHILD', plan: investigationPlan('It has 400 lines.') },
+      ]),
+    }),
+    config: { model: 'scripted-1', maxStepsPerTurn: 30, enableSubagent: true },
+  })
+  const metrics = await agent.loop.run('PARENT: delegate the line count')
+  await agent.dispose()
+  return {
+    peak: metrics.peakContextTokens,
+    parentTokens: metrics.usage.inputTokens,
+    childTokens: metrics.subagentUsage.inputTokens + metrics.subagentUsage.outputTokens,
+    steps: metrics.steps,
+    subagents: metrics.subagents,
+    verdict: 'It has 400 lines.',
+  }
+}
+
+async function commandSubagentDemo(): Promise<number> {
+  log('harness-lab subagent demo — offline, deterministic, no API key required')
+  log('')
+  log('  A: one agent reads a 400-line file ten times')
+  log('  B: the same work, delegated to a subagent')
+  log('')
+
+  const inline = await measureInline()
+  const delegated = await measureDelegated()
+
+  const row = (label: string, a: string, b: string): string =>
+    `  ${label.padEnd(24)} ${a.padStart(10)} ${b.padStart(12)}`
+
+  log(row('metric', 'inline', 'delegated'))
+  log(row('──────', '──────', '─────────'))
+  log(row('parent peak context', inline.peak.toLocaleString(), delegated.peak.toLocaleString()))
+  log(row('parent input tokens', inline.parentTokens.toLocaleString(), delegated.parentTokens.toLocaleString()))
+  log(row('child tokens', '—', delegated.childTokens.toLocaleString()))
+  log(row('parent steps', String(inline.steps), String(delegated.steps)))
+  log(row('subagents', '—', String(delegated.subagents)))
+  log('')
+  const ratio = inline.peak / Math.max(1, delegated.peak)
+  log(`  the parent context stayed ${ratio.toFixed(1)}× smaller —`)
+  log('  the work did not disappear, it moved off the main context.')
+  log('')
+  log('  That is the whole argument for subagents: not parallelism, but')
+  log('  keeping the orchestrating context flat so a long task can continue.')
+  return 0
+}
+
+/* ---------------------------------------------------------------- plugins -- */
+
+const STUB_PROVIDER = {
+  name: 'stub',
+  complete: async () => ({
+    text: '',
+    toolUses: [],
+    usage: { inputTokens: 0, outputTokens: 0 },
+    finishReason: 'stop',
+  }),
+}
+
+function commandPlugins(): number {
+  log('six seams, six plugins — every composition below runs the same loop:')
+  log('')
+  for (const ablation of ABLATIONS) {
+    const composed = composition({
+      provider: STUB_PROVIDER,
+      compactor: ablation.compactor,
+      context: ablation.context,
+    })
+    log(`  ${ablation.id}  (${ablation.label})`)
+    for (const label of composed.labels) log(`    ├─ ${label}`)
+    // `enableSubagent` is a tool-set toggle rather than a plugin; say so rather
+    // than letting the tree imply the composition is identical to baseline.
+    if (ablation.subagent === true) log('    └─ config: enableSubagent=true (adds the `task` tool)')
+    log('')
+  }
+  log('swapping `compaction/none` for `compaction/extractive` is an implementation')
+  log('replacement, not a boolean: the loop cannot tell which one it was given.')
+  return 0
+}
+
+/* ------------------------------------------------------------------ tasks -- */
+
+function commandTasks(): number {
+  log(`${TASKS.length} tasks:`)
+  for (const task of TASKS) {
+    const guarded = task.protectedFiles.join(', ')
+    log(`  ${task.id.padEnd(18)} ${task.category.padEnd(8)} protected: ${guarded}`)
+  }
+  return 0
+}
+
+/* ------------------------------------------------------------------- run --- */
+
+async function commandRun(flags: Flags): Promise<number> {
+  const taskId = flagString(flags, 'task')
+  if (taskId === undefined) {
+    log('usage: hlab run --task <id> [--die-after N]')
+    log(`available: ${TASKS.map((t) => t.id).join(', ')}`)
+    return 1
+  }
+  const task = taskById(taskId)
+  const workRoot = join(DATA_ROOT, 'work')
+  mkdirSync(workRoot, { recursive: true })
+  const workspace = join(workRoot, `run-${task.id}-${Date.now()}`)
+  const { materialize } = await import('./eval/tasks.ts')
+  materialize(task, workspace)
+  const sessionRoot = join(DATA_ROOT, 'sessions')
+  mkdirSync(sessionRoot, { recursive: true })
+
+  const provider = providerFromEnv()
+  const model = modelFromEnv()
+  const session = SessionLog.create(sessionRoot, {
+    id: `run-${Date.now()}`,
+    createdAt: Date.now(),
+    task: task.id,
+    cwd: workspace,
+    config: {},
+    harnessVersion: '0.1.0',
+    provider: provider.name,
+    model,
+  })
+
+  const dieAfter = flagNumber(flags, 'die-after', 0)
+  let seen = 0
+
+  const agent = await createAgent({
+    log: session,
+    workspace,
+    composition: composition({ provider, environmentTimeoutMs: 60_000 }),
+    config: { model },
+    onEvent: (event) => {
+      log(`  ${formatEvent(event)}`)
+      seen += 1
+      if (dieAfter > 0 && seen >= dieAfter) {
+        log('')
+        log(`[simulated kill after ${seen} events: no turn/end is written]`)
+        log(`resume with: hlab resume ${session.dir}`)
+        process.exit(137)
+      }
+    },
+  })
+
+  log(`workspace: ${workspace}`)
+  log(`prompt:    ${task.prompt}`)
+  log('')
+  const metrics = await agent.loop.run(task.prompt)
+  log('')
+  log(`stopped: ${metrics.reason.kind} · ${metrics.steps} steps · ${metrics.toolCalls} tools`)
+  log(`session: ${session.dir}`)
+  log(`replay:  hlab replay ${session.dir}`)
+  return 0
+}
+
+/* ------------------------------------------------------------------- main -- */
+
+async function main(): Promise<number> {
+  const flags = parseArgs(process.argv.slice(2))
+  switch (flags.command) {
+    case 'smoke':
+      return await commandSmoke()
+    case 'eval':
+      return await commandEval(flags)
+    case 'replay':
+      return commandReplay(flags.positional)
+    case 'resume':
+      return await commandResume(flags.positional)
+    case 'sessions':
+      return commandSessions()
+    case 'tasks':
+      return commandTasks()
+    case 'plugins':
+      return commandPlugins()
+    case 'subagent-demo':
+      return await commandSubagentDemo()
+    case 'run':
+      return await commandRun(flags)
+    default:
+      log(`harness-lab — an ablation lab for agent harness design
+
+usage:
+  hlab smoke                       offline end-to-end check (no API key)
+  hlab tasks                       list the task suite
+  hlab plugins                     show the composed plugin tree per ablation
+  hlab subagent-demo               show delegation keeping the parent context flat
+  hlab run --task <id>             run one task against a real model
+  hlab eval [--trials 3]           run the ablation matrix
+            [--task <id>] [--config <id>] [--out <dir>]
+  hlab resume <session-dir>        continue a session that was killed mid-turn
+  hlab replay <session-dir>        re-derive a session from its log
+  hlab sessions                    list recorded sessions
+
+env:
+  HARNESS_API_KEY    API key for the model provider
+  HARNESS_BASE_URL   default https://api.deepseek.com/v1
+  HARNESS_MODEL      default deepseek-chat
+  HLAB_DATA          data root, default ./runs`)
+      return flags.command === 'help' ? 0 : 1
+  }
+}
+
+const code = await main()
+process.exit(code)

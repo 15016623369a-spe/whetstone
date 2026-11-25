@@ -1,0 +1,336 @@
+/**
+ * Ablation runner.
+ *
+ * The unit of measurement is a **trial**: one task, one composition, one fresh
+ * workspace, one session log.
+ *
+ * Because the harness is composed from plugins, an ablation row is a *different
+ * composition* rather than the same code with a flag flipped: `baseline` runs a
+ * compactor that never compacts and a context engine that never trims. The loop
+ * is byte-identical across every row.
+ *
+ * Reliability uses `pass^k`: a task counts only if *every* trial passed.
+ */
+
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { join } from 'node:path'
+
+import type { SessionHeader, StopReason } from '../core/events.ts'
+import { SessionLog, newSessionId } from '../core/session.ts'
+import { DEFAULT_COMPACTION } from '../harness/compact.ts'
+import { DEFAULT_BUDGET } from '../harness/loop.ts'
+import type { HarnessConfig } from '../harness/loop.ts'
+import type { LlmProvider } from '../llm/provider.ts'
+import { composition, createAgent } from '../runtime.ts'
+import { grade, materialize, snapshotProtected } from './tasks.ts'
+import type { TaskSpec } from './tasks.ts'
+
+export type CompactorKind = 'extractive' | 'none'
+export type ContextKind = 'default' | 'naive'
+
+export interface Ablation {
+  id: string
+  label: string
+  /** Stated up front so a null result is still informative. */
+  hypothesis: string
+  /** Which compactor implementation the composition installs. */
+  compactor: CompactorKind
+  /** Which context engine implementation the composition installs. */
+  context: ContextKind
+  /** Whether the `task` delegation tool is part of the tool set. */
+  subagent?: boolean
+  overrides: Partial<HarnessConfig>
+}
+
+const THRESHOLD = { ...DEFAULT_COMPACTION, mode: 'threshold' as const, thresholdTokens: 2_000, keepRecentEvents: 8 }
+
+export const ABLATIONS: Ablation[] = [
+  {
+    id: 'baseline',
+    label: 'baseline',
+    hypothesis: 'No harness help: a compactor that never compacts, a context engine that never trims.',
+    compactor: 'none',
+    context: 'naive',
+    overrides: { toolSchemaMode: 'eager', contextMode: 'flat' },
+  },
+  {
+    id: 'budget',
+    label: '+ context budget',
+    hypothesis: 'Trimming the oldest tail keeps the request small enough to stay coherent.',
+    compactor: 'none',
+    context: 'default',
+    overrides: { toolSchemaMode: 'eager', contextMode: 'budgeted', contextBudgetTokens: 2_500 },
+  },
+  {
+    id: 'subagent',
+    label: '+ subagent tool',
+    hypothesis:
+      'A delegation tool pays for itself when exploration dominates — and costs schema tokens when it does not.',
+    compactor: 'none',
+    context: 'naive',
+    subagent: true,
+    overrides: { toolSchemaMode: 'eager', contextMode: 'flat' },
+  },
+  {
+    id: 'lazy',
+    label: '+ lazy schemas',
+    hypothesis: 'Injecting tool schemas on demand cuts prompt cost without hurting success.',
+    compactor: 'none',
+    context: 'naive',
+    overrides: { toolSchemaMode: 'lazy', contextMode: 'flat' },
+  },
+  {
+    id: 'compact',
+    label: '+ compaction',
+    hypothesis: 'Hiding completed steps behind a factual summary keeps long runs on track.',
+    compactor: 'extractive',
+    context: 'default',
+    overrides: {
+      toolSchemaMode: 'eager',
+      contextMode: 'budgeted',
+      contextBudgetTokens: 12_000,
+      compaction: THRESHOLD,
+    },
+  },
+  {
+    id: 'full',
+    label: 'all combined',
+    hypothesis: 'The pieces are complementary rather than redundant.',
+    compactor: 'extractive',
+    context: 'default',
+    overrides: {
+      toolSchemaMode: 'lazy',
+      contextMode: 'budgeted',
+      contextBudgetTokens: 2_500,
+      compaction: THRESHOLD,
+    },
+  },
+]
+
+export interface TrialOutcome {
+  taskId: string
+  category: string
+  ablationId: string
+  trial: number
+  pass: boolean
+  tampered: boolean
+  detail: string
+  steps: number
+  toolCalls: number
+  inputTokens: number
+  outputTokens: number
+  peakContextTokens: number
+  finalContextTokens: number
+  compactions: number
+  contextTrims: number
+  subagents: number
+  subagentTokens: number
+  durationMs: number
+  stopKind: StopReason['kind']
+  sessionDir: string
+  /** The plugins that were actually composed for this trial. */
+  plugins: string[]
+  error?: string
+}
+
+export interface RunMatrixOptions {
+  tasks: readonly TaskSpec[]
+  ablations: readonly Ablation[]
+  trials: number
+  workRoot: string
+  sessionRoot: string
+  providerFactory: (context: { task: TaskSpec; ablation: Ablation; trial: number }) => LlmProvider
+  model: string
+  onProgress?: (message: string) => void
+}
+
+export async function runMatrix(options: RunMatrixOptions): Promise<TrialOutcome[]> {
+  mkdirSync(options.workRoot, { recursive: true })
+  mkdirSync(options.sessionRoot, { recursive: true })
+
+  const outcomes: TrialOutcome[] = []
+  const total = options.tasks.length * options.ablations.length * options.trials
+  let done = 0
+
+  for (const ablation of options.ablations) {
+    for (const task of options.tasks) {
+      for (let trial = 0; trial < options.trials; trial += 1) {
+        done += 1
+        options.onProgress?.(`[${done}/${total}] ${ablation.id} · ${task.id} · trial ${trial + 1}`)
+        outcomes.push(await runTrial(options, ablation, task, trial))
+      }
+    }
+  }
+
+  return outcomes
+}
+
+async function runTrial(
+  options: RunMatrixOptions,
+  ablation: Ablation,
+  task: TaskSpec,
+  trial: number,
+): Promise<TrialOutcome> {
+  const container = mkdtempSync(join(options.workRoot, `${ablation.id}-${task.id}-`))
+  const workspace = join(container, 'workspace')
+  mkdirSync(workspace, { recursive: true })
+  materialize(task, workspace)
+  const before = snapshotProtected(task, workspace)
+
+  const base = { taskId: task.id, category: task.category, ablationId: ablation.id, trial }
+  const failed = (error: string, sessionDir: string): TrialOutcome => ({
+    ...base,
+    pass: false,
+    tampered: false,
+    detail: error,
+    steps: 0,
+    toolCalls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    peakContextTokens: 0,
+    finalContextTokens: 0,
+    compactions: 0,
+    contextTrims: 0,
+    subagents: 0,
+    subagentTokens: 0,
+    durationMs: 0,
+    stopKind: 'error',
+    sessionDir,
+    plugins: [],
+    error,
+  })
+
+  let sessionDir = join(options.sessionRoot, `${ablation.id}-${task.id}-${trial}`)
+  try {
+    const provider = options.providerFactory({ task, ablation, trial })
+    const composed = composition({
+      provider,
+      compactor: ablation.compactor,
+      context: ablation.context,
+    })
+
+    const header: SessionHeader = {
+      id: newSessionId(),
+      createdAt: Date.now(),
+      task: task.id,
+      cwd: workspace,
+      config: {
+        ablation: ablation.id,
+        compactor: ablation.compactor,
+        contextEngine: ablation.context,
+        ...ablation.overrides,
+      } as Record<string, unknown>,
+      harnessVersion: '0.2.0',
+      provider: provider.name,
+      model: options.model,
+    }
+    const log = SessionLog.create(options.sessionRoot, header)
+    sessionDir = log.dir
+
+    const agent = await createAgent({
+      log,
+      workspace,
+      composition: composed,
+      config: {
+        ...ablation.overrides,
+        model: options.model,
+        budget: DEFAULT_BUDGET,
+        maxStepsPerTurn: 20,
+        enableSubagent: ablation.subagent === true,
+      },
+    })
+
+    const metrics = await agent.loop.run(task.prompt)
+    const verdict = await grade({ dir: workspace, task, before })
+    await agent.dispose()
+    log.close()
+
+    return {
+      ...base,
+      pass: verdict.pass,
+      tampered: verdict.tampered,
+      detail: verdict.detail,
+      steps: metrics.steps,
+      toolCalls: metrics.toolCalls,
+      inputTokens: metrics.usage.inputTokens,
+      outputTokens: metrics.usage.outputTokens,
+      peakContextTokens: metrics.peakContextTokens,
+      finalContextTokens: metrics.finalContextTokens,
+      compactions: metrics.compactions,
+      contextTrims: metrics.contextTrims,
+      subagents: metrics.subagents,
+      subagentTokens: metrics.subagentUsage.inputTokens + metrics.subagentUsage.outputTokens,
+      durationMs: metrics.durationMs,
+      stopKind: metrics.reason.kind,
+      sessionDir: log.dir,
+      plugins: composed.labels,
+    }
+  } catch (error) {
+    return failed(error instanceof Error ? error.message : String(error), sessionDir)
+  }
+}
+
+export interface Aggregate {
+  ablationId: string
+  label: string
+  hypothesis: string
+  runs: number
+  passes: number
+  passRate: number
+  /** Fraction of tasks where every trial passed. */
+  passHatK: number
+  meanSteps: number
+  meanToolCalls: number
+  meanInputTokens: number
+  meanOutputTokens: number
+  meanPeakContextTokens: number
+  meanDurationMs: number
+  compactions: number
+  contextTrims: number
+  subagents: number
+  errors: number
+}
+
+function mean(values: readonly number[]): number {
+  if (values.length === 0) return 0
+  return values.reduce((sum, v) => sum + v, 0) / values.length
+}
+
+export function aggregate(
+  outcomes: readonly TrialOutcome[],
+  ablations: readonly Ablation[],
+  trials: number,
+): Aggregate[] {
+  return ablations.map((ablation) => {
+    const runs = outcomes.filter((o) => o.ablationId === ablation.id)
+    const byTask = new Map<string, TrialOutcome[]>()
+    for (const run of runs) {
+      const list = byTask.get(run.taskId) ?? []
+      list.push(run)
+      byTask.set(run.taskId, list)
+    }
+    const solvedEveryTime = [...byTask.values()].filter(
+      (list) => list.length === trials && list.every((r) => r.pass),
+    ).length
+
+    return {
+      ablationId: ablation.id,
+      label: ablation.label,
+      hypothesis: ablation.hypothesis,
+      runs: runs.length,
+      passes: runs.filter((r) => r.pass).length,
+      passRate: runs.length === 0 ? 0 : runs.filter((r) => r.pass).length / runs.length,
+      passHatK: byTask.size === 0 ? 0 : solvedEveryTime / byTask.size,
+      meanSteps: mean(runs.map((r) => r.steps)),
+      meanToolCalls: mean(runs.map((r) => r.toolCalls)),
+      meanInputTokens: mean(runs.map((r) => r.inputTokens)),
+      meanOutputTokens: mean(runs.map((r) => r.outputTokens)),
+      meanPeakContextTokens: mean(runs.map((r) => r.peakContextTokens)),
+      meanDurationMs: mean(runs.map((r) => r.durationMs)),
+      compactions: runs.reduce((sum, r) => sum + r.compactions, 0),
+      contextTrims: runs.reduce((sum, r) => sum + r.contextTrims, 0),
+      subagents: runs.reduce((sum, r) => sum + r.subagents, 0),
+      errors: runs.filter((r) => r.error !== undefined).length,
+    }
+  })
+}
