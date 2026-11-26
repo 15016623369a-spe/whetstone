@@ -24,8 +24,8 @@ Between 2025 and 2026 the field's attention moved from prompts to the **harness*
 
 > Given the same model and the same tasks, how much of the outcome is attributable to each harness component?
 
-It is deliberately small — 12 tasks, 6 configurations — so the whole experiment fits in
-one repository and one afternoon.
+It is deliberately small — 12 tasks, 6 configurations, two models — so the whole
+experiment still fits in one repository.
 
 The tasks come in three **tiers of context pressure**, because an aggregate pass
 rate hides the shape of a harness:
@@ -253,55 +253,79 @@ itself.
 
 ### Results
 
-`deepseek-chat` · 10 tasks × 6 configurations × 3 trials = **180 runs**, ~35 min.
+Two models, two suites. Raw output in [`docs/`](docs/), one directory per model.
 
-> This run predates tier 3: it covers the nine T1 tasks and the two T2 haystacks,
-> so the table below has no T3 column. The aggregate `pass^3` is exactly what the
-> tier breakdown is meant to replace.
-Raw output: [`docs/results.md`](docs/results.md) · [`docs/results.svg`](docs/results.svg) · [`docs/results-summary.json`](docs/results-summary.json)
+#### `glm-4-air` — tier 3 (2 tasks × 6 configurations × 3 trials = 36 runs)
 
-| configuration | pass^3 | input tok | peak context | tools/run | Δ input | est. $/task |
-|---|---|---|---|---|---|---|
-| baseline | 90% | 17,819 | 1,962 | 8.8 | — | $0.0057 |
-| + context budget | 100% | 17,107 | 1,708 | 10.4 | −4% | $0.0056 |
-| + subagent tool | 100% | 18,364 | 1,988 | 8.9 | +3% | $0.0059 |
-| + lazy schemas | 100% | 24,678 | 2,553 | 10.8 | **+38%** | $0.0079 |
-| + compaction | 100% | 13,626 | 1,744 | 9.5 | **−24%** | $0.0046 |
-| all combined | 100% | 17,081 | 2,120 | 10.7 | −4% | $0.0057 |
+| configuration | pass^3 | trials | tools/run | peak context |
+|---|---|---|---|---|
+| baseline | 50% | **5/6** | 24.0 | 4,315 |
+| + context budget | 50% | 3/6 | 19.2 | 1,050 |
+| + subagent tool | 50% | 3/6 | 13.2 | 2,370 |
+| + lazy schemas | 50% | 3/6 | 15.8 | 3,066 |
+| + compaction | 50% | 3/6 | 13.3 | 1,237 |
+| **all combined** | **0%** | **0/6** | 18.5 | 1,237 |
+
+The `50%` column is misleading on purpose, and reading past it is the whole
+point. Split by task:
+
+- `multi-bug-a` — five single-feature configurations pass 3/3; **`all combined`
+  passes 0/3**
+- `multi-bug-b` — baseline passes 2/3, every other configuration 0/3
+
+So `multi-bug-b` defeated the model rather than the harness, and the `50%` is
+one task passing entirely averaged with another failing entirely. The only
+signal lives in `multi-bug-a`.
+
+#### `deepseek-chat` — the original suite (9 × T1, 2 × T2, 180 runs)
+
+| configuration | pass^3 | input tok | Δ input | est. $/task |
+|---|---|---|---|---|
+| baseline | 90% | 17,819 | — | $0.0057 |
+| + context budget | 100% | 17,107 | −4% | $0.0056 |
+| + subagent tool | 100% | 18,364 | +3% | $0.0059 |
+| + lazy schemas | 100% | 24,678 | **+38%** | $0.0079 |
+| + compaction | 100% | 13,626 | **−24%** | $0.0046 |
+| all combined | 100% | 17,081 | −4% | $0.0057 |
+
+Baseline's 90% is one `fetch failed`, not a task failure.
+
+[`docs/results.md`](docs/results.md) · [`docs/results.svg`](docs/results.svg) ·
+[`docs/results-glm4air.md`](docs/results-glm4air.md)
 
 #### What the numbers actually say
 
-**1. Correctness is saturated.** Every configuration solved every task. Baseline's
-90% is a single `fetch failed` — a network blip, not a harness effect. On a suite
-this easy, harness configuration moves *cost*, not *correctness*. That is a
-limitation of the instrument, not a result, and saying so is more useful than
-reporting six 100%s as if they meant something.
+**1. A benchmark only measures in a band.** The original suite put every
+configuration on 100% — too easy. Tier 3 with `deepseek-chat` also put every
+configuration on 100%. Tier 3 with `glm-4-air` finally separated, and even there
+one of the two tasks fell below the floor: `multi-bug-b` beat every
+configuration, so it measures a capability limit rather than a harness decision.
+Hitting both failure modes in one project is the most useful methodological
+result here: **too easy and too hard are equally uninformative**, and neither is
+visible from a single pass rate.
 
-**2. Compaction is the only component that pays.** −24% input tokens with no
-success loss. It is also the mechanism that keeps the haystack tasks (twelve
-modules, 47 KB of source) inside a working context at all — the nine compactions
-in the run are concentrated there.
+**2. Compaction is the only component that reliably pays.** −24% input tokens on
+`deepseek-chat` with no success loss, and it is what keeps the haystack tasks
+inside a working context.
 
-**3. Lazy tool schemas are a net loss here.** +38% input tokens and +31% steps.
-On-demand loading costs a round trip per tool, and the loaded schema then stays
-in the conversation permanently, so the saving never arrives. The hypothesis is
-refuted, and a clean refutation is the more interesting half of the result.
+**3. Lazy tool schemas are a net loss on this suite.** +38% input tokens and
++31% steps. On-demand loading costs a round trip per tool, and the loaded schema
+then stays in the conversation, so the saving never arrives.
 
-**4. Stacking features is worse than the best single feature.** "all combined"
-spends 17,081 tokens against compaction's 13,626: the lazy-schema overhead eats
-more than compaction saves. Harness features do not compose additively.
+**4. Combining every feature is the worst configuration.** On `deepseek-chat`
+`all combined` spends 17,081 tokens against compaction's 13,626 — the lazy-schema
+overhead more than eats the saving. On `glm-4-air` it is the *only*
+configuration that fails `multi-bug-a`, after rewriting its context four or five
+times per run. Harness features do not compose additively, and they can compose
+negatively.
 
-**5. The subagent tool was never used.** `subagents = 0` across all 180 trials,
-including the haystack tasks it was built for. The tool was in the schema the
-whole time. **Providing a capability is not the same as producing a behaviour** —
-and that points at prompts and tool descriptions, not at delegation being
-useless.
+**5. The subagent tool was never used.** `subagents = 0` across every trial on
+both models, including the tasks it was built for. The tool was in the schema the
+whole time. Providing a capability is not the same as producing a behaviour.
 
-> One compaction trial terminated early on an `http 400` that turned out to be a
-> harness bug (fixed; see below). It still passed, but it under-counted its
-> tokens, so the compaction row is very slightly optimistic.
-
----
+> Result 4 on `glm-4-air` rests on three trials of one task. It is reported as
+> preliminary (`n=3`), and it agrees in direction with the `deepseek-chat` run
+> where `all combined` was also the weakest tier-3 configuration.
 
 ## What this lab caught in its own harness
 
@@ -314,10 +338,16 @@ plausible-looking wrong answer rather than an error:
 | Compaction could not fire inside a single turn | it keyed on `turn/end`, and a one-turn task never has one | compaction would have measured as "no effect, ever" |
 | Context trimming evicted the task statement | it dropped messages from the front | the agent kept working but forgot what it was asked |
 | Trimming and compaction could orphan a tool result | per-message eviction, and parallel calls interleaving inside a batch | `http 400` that read like a model failure |
+| Compaction summaries were sent as `system` messages mid-conversation | DeepSeek tolerates them, so 180 runs looked fine | every compacted run failed on Zhipu — compaction scored 0% for reasons that had nothing to do with compaction |
 
-The third one is the reason `validateToolPairing` exists: the projection is now
-checked against the provider's pairing rule before anything is sent, so the next
-mistake of that shape names itself instead of arriving as an opaque status code.
+The third one is the reason `validateToolPairing` exists and the fourth is the
+reason `validateSystemPlacement` does: the projection is now checked against both
+provider rules before anything is sent, so the next mistake of either shape names
+itself instead of arriving as an opaque status code.
+
+The fourth is also the sharpest argument for testing against more than one
+provider. A portability bug sat in the projection, invisible for 180 trials
+because one vendor happened to be lenient.
 
 ---
 
@@ -326,9 +356,14 @@ mistake of that shape names itself instead of arriving as an opaque status code.
 Stated plainly, because a benchmark that hides its boundaries is worse than no benchmark:
 
 - **The sandbox is process-local.** It blocks path escapes and filters the environment; it does not contain a determined process and it does not restrict network. Claiming otherwise would be dishonest.
-- **The suite was too easy in the first run, and that run proves it.** Six
-  configurations landed on 100%, so correctness could not discriminate. Tier 3
-  exists to fix that; whether it is hard enough is unmeasured until it is run.
+- **The task suite is usable only in a narrow band, and both edges were hit.**
+  The original tasks were too easy (every configuration at 100%); `multi-bug-b`
+  was too hard (it beat every configuration including the baseline). Only
+  `multi-bug-a` discriminates. Designing tasks that land in the band is the
+  unsolved part of this project.
+
+- **The tier-3 result rests on three trials of one task.** It is a direction, not
+  a measurement. Everything in the `glm-4-air` table should be read that way.
 - **12 tasks with 3 trials is a small sample.** The cost differences (±4%) are
   within noise; only the −24% and +38% movements are large enough to trust.
 - **Token counts are estimated** (`chars/4`, CJK at ~1 token) when the provider does not return usage. Comparisons between configurations are stable; absolute numbers are approximate.

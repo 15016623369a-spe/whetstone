@@ -1,0 +1,242 @@
+[
+  {
+    "ablationId": "baseline",
+    "label": "baseline",
+    "hypothesis": "No harness help: a compactor that never compacts, a context engine that never trims.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 2,
+        "runs": 6,
+        "passes": 5,
+        "passHatK": 0.5
+      }
+    },
+    "runs": 6,
+    "passes": 5,
+    "passRate": 0.8333333333333334,
+    "passHatK": 0.5,
+    "meanSteps": 25,
+    "meanToolCalls": 24,
+    "meanInputTokens": 94150,
+    "meanOutputTokens": 1396.1666666666667,
+    "meanPeakContextTokens": 4315.333333333333,
+    "meanDurationMs": 35890.833333333336,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 1,
+    "exhausted": 0
+  },
+  {
+    "ablationId": "budget",
+    "label": "+ context budget",
+    "hypothesis": "Trimming the oldest tail keeps the request small enough to stay coherent.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 2,
+        "runs": 6,
+        "passes": 3,
+        "passHatK": 0.5
+      }
+    },
+    "runs": 6,
+    "passes": 3,
+    "passRate": 0.5,
+    "passHatK": 0.5,
+    "meanSteps": 20,
+    "meanToolCalls": 19.166666666666668,
+    "meanInputTokens": 48805.333333333336,
+    "meanOutputTokens": 844.3333333333334,
+    "meanPeakContextTokens": 1049.8333333333333,
+    "meanDurationMs": 24591.666666666668,
+    "compactions": 0,
+    "contextTrims": 90,
+    "subagents": 0,
+    "errors": 3,
+    "exhausted": 1
+  },
+  {
+    "ablationId": "subagent",
+    "label": "+ subagent tool",
+    "hypothesis": "A delegation tool pays for itself when exploration dominates — and costs schema tokens when it does not.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 2,
+        "runs": 6,
+        "passes": 3,
+        "passHatK": 0.5
+      }
+    },
+    "runs": 6,
+    "passes": 3,
+    "passRate": 0.5,
+    "passHatK": 0.5,
+    "meanSteps": 14.166666666666666,
+    "meanToolCalls": 13.166666666666666,
+    "meanInputTokens": 53846.333333333336,
+    "meanOutputTokens": 804,
+    "meanPeakContextTokens": 2369.5,
+    "meanDurationMs": 20003.666666666668,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 3,
+    "exhausted": 0
+  },
+  {
+    "ablationId": "lazy",
+    "label": "+ lazy schemas",
+    "hypothesis": "Injecting tool schemas on demand cuts prompt cost without hurting success.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 2,
+        "runs": 6,
+        "passes": 3,
+        "passHatK": 0.5
+      }
+    },
+    "runs": 6,
+    "passes": 3,
+    "passRate": 0.5,
+    "passHatK": 0.5,
+    "meanSteps": 16.833333333333332,
+    "meanToolCalls": 15.833333333333334,
+    "meanInputTokens": 64902.833333333336,
+    "meanOutputTokens": 1015,
+    "meanPeakContextTokens": 3065.5,
+    "meanDurationMs": 26136.166666666668,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 3,
+    "exhausted": 0
+  },
+  {
+    "ablationId": "compact",
+    "label": "+ compaction",
+    "hypothesis": "Hiding completed steps behind a factual summary keeps long runs on track.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 2,
+        "runs": 6,
+        "passes": 3,
+        "passHatK": 0.5
+      }
+    },
+    "runs": 6,
+    "passes": 3,
+    "passRate": 0.5,
+    "passHatK": 0.5,
+    "meanSteps": 14.333333333333334,
+    "meanToolCalls": 13.333333333333334,
+    "meanInputTokens": 29406.333333333332,
+    "meanOutputTokens": 835.8333333333334,
+    "meanPeakContextTokens": 1236.6666666666667,
+    "meanDurationMs": 17643.666666666668,
+    "compactions": 8,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 3,
+    "exhausted": 0
+  },
+  {
+    "ablationId": "full",
+    "label": "all combined",
+    "hypothesis": "The pieces are complementary rather than redundant.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 2,
+        "runs": 6,
+        "passes": 0,
+        "passHatK": 0
+      }
+    },
+    "runs": 6,
+    "passes": 0,
+    "passRate": 0,
+    "passHatK": 0,
+    "meanSteps": 19.333333333333332,
+    "meanToolCalls": 18.5,
+    "meanInputTokens": 34244.166666666664,
+    "meanOutputTokens": 666.5,
+    "meanPeakContextTokens": 1236.5,
+    "meanDurationMs": 17147.666666666668,
+    "compactions": 6,
+    "contextTrims": 14,
+    "subagents": 0,
+    "errors": 3,
+    "exhausted": 1
+  }
+]
