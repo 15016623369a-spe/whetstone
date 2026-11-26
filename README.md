@@ -40,6 +40,9 @@ rate hides the shape of a harness:
 
 ## Quick start
 
+Either run the entry point directly (`node src/cli.ts …`, what the examples below
+use) or install the `whet` binary once with `npm link`.
+
 ```bash
 # 1. Prove the machinery works (offline, deterministic)
 node src/cli.ts smoke
