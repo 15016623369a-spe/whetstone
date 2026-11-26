@@ -1,0 +1,90 @@
+[
+  {
+    "task": "bugfix-add",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 8.0,
+    "trial": 0
+  },
+  {
+    "task": "bugfix-clamp",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 7.5,
+    "trial": 0
+  },
+  {
+    "task": "bugfix-offbyone",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 7.5,
+    "trial": 0
+  },
+  {
+    "task": "bugfix-async",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 15.4,
+    "trial": 0
+  },
+  {
+    "task": "bugfix-csv",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 7.7,
+    "trial": 0
+  },
+  {
+    "task": "bugfix-sort",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 8.8,
+    "trial": 0
+  },
+  {
+    "task": "feature-slug",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 5.0,
+    "trial": 0
+  },
+  {
+    "task": "bugfix-haystack-a",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 8.8,
+    "trial": 0
+  },
+  {
+    "task": "bugfix-haystack-b",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 11.4,
+    "trial": 0
+  },
+  {
+    "task": "feature-group",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 6.0,
+    "trial": 0
+  },
+  {
+    "task": "multi-bug-a",
+    "pass": true,
+    "detail": "node --test exited 0",
+    "harness_error": null,
+    "seconds": 14.1,
+    "trial": 0
+  }
+]

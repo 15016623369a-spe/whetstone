@@ -296,6 +296,34 @@ Baseline's 90% is one `fetch failed`, not a task failure.
 [`docs/results.md`](docs/results.md) · [`docs/results.svg`](docs/results.svg) ·
 [`docs/results-glm4air.md`](docs/results-glm4air.md)
 
+#### Cross-implementation check
+
+A benchmark that only its author's harness can pass is measuring the author. So
+the same eleven tasks were run against a completely independent implementation —
+[RepoLedger](https://github.com/15016623369a-spe/repoledger), a zero-dependency
+Python harness with its own event log, approvals and resume semantics — via
+[`tools/foreign-harness.py`](tools/foreign-harness.py):
+
+```
+$ python3 tools/foreign-harness.py --tasks all --trials 1
+harness : repoledger (Python, independent)
+tasks   : 11 × 1 trials
+
+  bugfix-add           trial 1  PASS     8.0s
+  bugfix-haystack-a    trial 1  PASS     8.8s
+  multi-bug-a          trial 1  PASS    14.1s
+  ...
+  pass^all: 11/11 tasks
+```
+
+**All eleven pass**, including `multi-bug-a` — the task that defeated this
+harness's own `all combined` configuration. That is the result this check was
+for: the task suite measures the tasks, not the implementation that happens to
+ship with them.
+
+It also means the two harnesses are directly comparable on the same ruler, which
+is the next experiment rather than a result.
+
 #### What the numbers actually say
 
 **1. A benchmark only measures in a band.** The original suite put every
