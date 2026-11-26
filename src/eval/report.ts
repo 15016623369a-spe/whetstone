@@ -14,6 +14,9 @@ export interface ReportMeta {
   generatedAt: string
   tasks: number
   provider: string
+  /** Harness version and commit the numbers were produced by. */
+  harnessVersion?: string
+  commit?: string
 }
 
 function pct(value: number): string {
@@ -36,7 +39,16 @@ export function renderMarkdown(
   lines.push('')
   lines.push(
     `<sub>model \`${meta.model}\` · provider \`${meta.provider}\` · ${meta.tasks} tasks · ` +
-      `${meta.trials} trials each · generated ${meta.generatedAt}</sub>`,
+      `${meta.trials} trials each · generated ${meta.generatedAt}` +
+      (meta.harnessVersion === undefined ? '' : ` · harness \`v${meta.harnessVersion}\``) +
+      (meta.commit === undefined ? '' : ` \`${meta.commit}\``) +
+      '</sub>',
+  )
+  lines.push('')
+  lines.push(
+    '> Numbers are only comparable within one harness revision. The version and ' +
+      'commit above are the revision that produced this table; re-running after a ' +
+      'change to `src/harness/` invalidates the comparison.',
   )
   lines.push('')
 

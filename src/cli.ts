@@ -12,6 +12,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { readFileSync as readJson } from 'node:fs'
 
 import { deriveConversation } from './core/derive.ts'
 import type { SessionEvent } from './core/events.ts'
@@ -135,7 +137,11 @@ async function commandEval(flags: Flags): Promise<number> {
   const modelSlug = model.replace(/[^a-zA-Z0-9.-]/g, '_')
   const outDir = resolve(flagString(flags, 'out') ?? join(DATA_ROOT, 'results', modelSlug))
 
-  const tasks = taskFilter === undefined ? TASKS : [taskById(taskFilter)]
+  const includeHard = flags.flags.has('all-tasks')
+  const tasks =
+    taskFilter === undefined
+      ? TASKS.filter((task) => includeHard || task.excludeByDefault !== true)
+      : [taskById(taskFilter)]
   const ablations =
     configFilter === undefined ? ABLATIONS : ABLATIONS.filter((a) => a.id === configFilter)
   if (ablations.length === 0) {
@@ -143,6 +149,8 @@ async function commandEval(flags: Flags): Promise<number> {
     return 1
   }
 
+  const harnessVersion = readPackageVersion()
+  const commit = gitCommit()
   let provider
   try {
     provider = providerFromEnv()
@@ -152,6 +160,7 @@ async function commandEval(flags: Flags): Promise<number> {
   }
 
   log(`harness-lab eval — ${tasks.length} tasks × ${ablations.length} configs × ${trials} trials`)
+  log(`harness ${harnessVersion ?? '?'}@${commit ?? '?'}`)
   log(`model: ${model}`)
   log(`out:   ${outDir}`)
   log('')
@@ -195,6 +204,8 @@ async function commandEval(flags: Flags): Promise<number> {
     tasks: new Set(recorded.map((o) => o.taskId)).size,
     provider: 'openai-compatible',
     generatedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
+    harnessVersion,
+    commit,
   }
 
   writeFileSync(trialsPath, `${JSON.stringify(recorded, null, 2)}\n`, 'utf8')
@@ -355,6 +366,26 @@ function commandSessions(): number {
     log(`${header.id}  ${header.task.padEnd(18)} ${header.model}  ${dir}`)
   }
   return 0
+}
+
+function readPackageVersion(): string | undefined {
+  try {
+    const raw = readJson(join(import.meta.dirname, '..', 'package.json'), 'utf8')
+    return (JSON.parse(raw) as { version?: string }).version
+  } catch {
+    return undefined
+  }
+}
+
+function gitCommit(): string | undefined {
+  try {
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: join(import.meta.dirname, '..'),
+      encoding: 'utf8',
+    }).trim()
+  } catch {
+    return undefined
+  }
 }
 
 /* --------------------------------------------------------- subagent demo -- */
@@ -609,7 +640,7 @@ usage:
   hlab run --task <id>             run one task against a real model
   hlab eval [--trials 3]           run the ablation matrix
             [--task <id>] [--config <id>] [--model <id>]
-            [--out <dir>] [--append]
+            [--out <dir>] [--append] [--all-tasks]
   hlab resume <session-dir>        continue a session that was killed mid-turn
   hlab replay <session-dir>        re-derive a session from its log
   hlab sessions                    list recorded sessions

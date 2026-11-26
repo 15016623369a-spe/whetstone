@@ -40,6 +40,13 @@ export interface TaskSpec {
   files: Record<string, string>
   /** Files the grader hashes before and after; editing them fails the task. */
   protectedFiles: string[]
+  /**
+   * Task is too hard for the current baseline to ever reach, so it measures a
+   * capability floor rather than a harness decision. Kept in the suite (and
+   * still guarded by the solvability test) but excluded from the matrix unless
+   * `--all-tasks` is passed.
+   */
+  excludeByDefault?: boolean
 }
 
 export interface GradeResult {
@@ -448,6 +455,7 @@ const MULTI_BUG_TASKS: TaskSpec[] = [
     prompt: MULTI_BUG_PROMPT,
     files: MULTI_BUG_B.files,
     protectedFiles: MULTI_BUG_B.protectedFiles,
+    excludeByDefault: true,
   },
 ]
 
