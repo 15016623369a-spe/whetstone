@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      - name: Install dev dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck (strict)
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: node --test tests/*.test.ts
+
+      # The two offline demos double as integration tests: they exercise the
+      # log, the loop, the sandbox, the plugin kernel and the subagent path
+      # without an API key.
+      - name: End-to-end smoke
+        run: node src/cli.ts smoke
+
+      - name: Subagent demo
+        run: node src/cli.ts subagent-demo
+
+      - name: Composed plugin tree
+        run: node src/cli.ts plugins
