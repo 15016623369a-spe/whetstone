@@ -122,7 +122,7 @@ export class Context {
 
 export type Plugin<Config = undefined> = {
   name: string
-  /** One line for `hlab plugins`; describes what this plugin contributes. */
+  /** One line for `whet plugins`; describes what this plugin contributes. */
   provides: ServiceKey[]
   apply(ctx: Context, config: Config): void | Disposer | Promise<void | Disposer>
 }

@@ -630,7 +630,7 @@ async function main(): Promise<number> {
     case 'run':
       return await commandRun(flags)
     default:
-      log(`harness-lab — an ablation lab for agent harness design
+      log(`whetstone — an ablation lab for agent harness design
 
 whetstone — an ablation lab for agent harness design
 
