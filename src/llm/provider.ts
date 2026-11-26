@@ -337,6 +337,7 @@ export class OpenAiCompatProvider implements LlmProvider {
 export interface ProviderEnv {
   baseUrl?: string
   apiKey?: string
+  /** Accepted for symmetry; providers do not need it, the harness passes it per request. */
   model?: string
 }
 

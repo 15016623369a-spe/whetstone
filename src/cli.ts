@@ -129,7 +129,11 @@ async function commandEval(flags: Flags): Promise<number> {
   const trials = flagNumber(flags, 'trials', 3)
   const taskFilter = flagString(flags, 'task')
   const configFilter = flagString(flags, 'config')
-  const outDir = resolve(flagString(flags, 'out') ?? join(DATA_ROOT, 'results'))
+  const model = flagString(flags, 'model') ?? modelFromEnv()
+  // Results are keyed by model: merging two models into one trials.json would
+  // silently average a strong model with a weak one and destroy the comparison.
+  const modelSlug = model.replace(/[^a-zA-Z0-9.-]/g, '_')
+  const outDir = resolve(flagString(flags, 'out') ?? join(DATA_ROOT, 'results', modelSlug))
 
   const tasks = taskFilter === undefined ? TASKS : [taskById(taskFilter)]
   const ablations =
@@ -139,7 +143,6 @@ async function commandEval(flags: Flags): Promise<number> {
     return 1
   }
 
-  const model = modelFromEnv()
   let provider
   try {
     provider = providerFromEnv()
@@ -150,6 +153,7 @@ async function commandEval(flags: Flags): Promise<number> {
 
   log(`harness-lab eval — ${tasks.length} tasks × ${ablations.length} configs × ${trials} trials`)
   log(`model: ${model}`)
+  log(`out:   ${outDir}`)
   log('')
 
   const started = Date.now()
@@ -160,7 +164,7 @@ async function commandEval(flags: Flags): Promise<number> {
     workRoot: join(DATA_ROOT, 'work'),
     sessionRoot: join(DATA_ROOT, 'sessions'),
     model,
-    providerFactory: () => providerFromEnv(),
+    providerFactory: () => providerFromEnv({ model }),
     onProgress: (message) => log(message),
   })
   void provider
@@ -604,7 +608,8 @@ usage:
   hlab subagent-demo               show delegation keeping the parent context flat
   hlab run --task <id>             run one task against a real model
   hlab eval [--trials 3]           run the ablation matrix
-            [--task <id>] [--config <id>] [--out <dir>] [--append]
+            [--task <id>] [--config <id>] [--model <id>]
+            [--out <dir>] [--append]
   hlab resume <session-dir>        continue a session that was killed mid-turn
   hlab replay <session-dir>        re-derive a session from its log
   hlab sessions                    list recorded sessions
@@ -612,7 +617,7 @@ usage:
 env:
   HARNESS_API_KEY    API key for the model provider
   HARNESS_BASE_URL   default https://api.deepseek.com/v1
-  HARNESS_MODEL      default deepseek-chat
+  HARNESS_MODEL      default deepseek-chat (or pass --model)
   HLAB_DATA          data root, default ./runs`)
       return flags.command === 'help' ? 0 : 1
   }
