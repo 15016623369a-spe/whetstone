@@ -439,5 +439,6 @@ Prior art that shaped the design:
   worth. If you want an agent, start there. If you want to know which of its
   components earn their place, run this.
 - [`docs/writeup.md`](docs/writeup.md) — the narrative version of the results.
+- [中文发布版](https://juejin.cn/post/7712307777095696424) — the same write-up on 掘金.
 - [`docs/adding-a-task.md`](docs/adding-a-task.md) — how to point the lab at
   your own tasks.
