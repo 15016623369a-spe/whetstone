@@ -430,4 +430,11 @@ Prior art that shaped the design:
 
 ## Related
 
-- [`agent-core`](../agent-core) — a zero-dependency Python harness with the same invariants. This lab is the measurement counterpart to that implementation.
+- **[simple-agent](https://github.com/15016623369a-spe/simple-agent)** — a
+  zero-dependency Python harness built on the same five invariants. It is the
+  implementation; this repository is the measurement of what such choices are
+  worth. If you want an agent, start there. If you want to know which of its
+  components earn their place, run this.
+- [`docs/writeup.md`](docs/writeup.md) — the narrative version of the results.
+- [`docs/adding-a-task.md`](docs/adding-a-task.md) — how to point the lab at
+  your own tasks.
