@@ -165,20 +165,37 @@ async function commandEval(flags: Flags): Promise<number> {
   })
   void provider
 
-  const aggregates = aggregate(outcomes, ablations, trials)
   mkdirSync(outDir, { recursive: true })
+  const trialsPath = join(outDir, 'trials.json')
+
+  // `--append` folds this batch into an existing trials.json, replacing only the
+  // (config, task, trial) cells that were just re-run. Re-running one broken
+  // configuration should not cost a full 180-run sweep.
+  let recorded = outcomes
+  if (flags.flags.has('append') && existsSync(trialsPath)) {
+    const previous = JSON.parse(readFileSync(trialsPath, 'utf8')) as TrialOutcome[]
+    const byCell = new Map(previous.map((o) => [`${o.ablationId}|${o.taskId}|${o.trial}`, o]))
+    for (const outcome of outcomes) {
+      byCell.set(`${outcome.ablationId}|${outcome.taskId}|${outcome.trial}`, outcome)
+    }
+    recorded = [...byCell.values()]
+    log('')
+    log(`merged into ${previous.length} existing trials → ${recorded.length} total`)
+  }
+
+  const aggregates = aggregate(recorded, ABLATIONS, trials)
 
   const meta = {
     model,
     trials,
-    tasks: tasks.length,
+    tasks: new Set(recorded.map((o) => o.taskId)).size,
     provider: 'openai-compatible',
     generatedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
   }
 
-  writeFileSync(join(outDir, 'trials.json'), `${JSON.stringify(outcomes, null, 2)}\n`, 'utf8')
+  writeFileSync(trialsPath, `${JSON.stringify(recorded, null, 2)}\n`, 'utf8')
   writeFileSync(join(outDir, 'summary.json'), `${JSON.stringify(aggregates, null, 2)}\n`, 'utf8')
-  writeFileSync(join(outDir, 'report.md'), renderMarkdown(aggregates, outcomes, meta), 'utf8')
+  writeFileSync(join(outDir, 'report.md'), renderMarkdown(aggregates, recorded, meta), 'utf8')
   writeFileSync(join(outDir, 'chart.svg'), renderChartSvg(aggregates), 'utf8')
 
   log('')
@@ -587,7 +604,7 @@ usage:
   hlab subagent-demo               show delegation keeping the parent context flat
   hlab run --task <id>             run one task against a real model
   hlab eval [--trials 3]           run the ablation matrix
-            [--task <id>] [--config <id>] [--out <dir>]
+            [--task <id>] [--config <id>] [--out <dir>] [--append]
   hlab resume <session-dir>        continue a session that was killed mid-turn
   hlab replay <session-dir>        re-derive a session from its log
   hlab sessions                    list recorded sessions

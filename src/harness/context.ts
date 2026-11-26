@@ -16,6 +16,7 @@ import { deriveConversation } from '../core/derive.ts'
 import type { SessionEvent } from '../core/events.ts'
 import { estimateTokens } from '../core/tokens.ts'
 import type { Message } from '../core/types.ts'
+import { validateToolPairing } from '../core/validate.ts'
 import type { ToolSchema } from '../harness/tools.ts'
 
 export type ContextMode = 'flat' | 'budgeted'
@@ -74,30 +75,67 @@ export function assembleContext(input: AssembleInput): AssembledContext {
     let used = overhead + messages.reduce((sum, m) => sum + messageTokens(m), 0)
 
     if (used > input.budgetTokens) {
-      // Trim from the middle, never from the ends. The first user message is
-      // the task statement and the last message is what the model must answer;
-      // evicting either produces a model that is busy but no longer knows why.
-      const firstUser = messages.findIndex((m) => m.role === 'user')
-      const lastIndex = messages.length - 1
-      const kept: Message[] = []
-      for (let i = 0; i < messages.length; i += 1) {
-        const message = messages[i]
-        if (message === undefined) continue
-        const anchored = i === firstUser || i === lastIndex || message.role === 'system'
-        if (!anchored && used > input.budgetTokens) {
-          const cost = messageTokens(message)
-          // Keep enough headroom that trimming does not immediately retrigger.
-          if (used - cost >= input.budgetTokens * 0.6) {
-            used -= cost
-            dropped += 1
-            continue
+      // Trim whole *units*, never individual messages.
+      //
+      // A unit is an assistant message plus the tool results that answer it.
+      // Evicting the assistant while keeping the results produces an orphaned
+      // `role: "tool"` message, which every OpenAI-compatible endpoint rejects
+      // with a 400 — the harness would look like it was failing the task when
+      // it was really sending an invalid request.
+      const units: { indices: number[]; tokens: number }[] = []
+      let cursor = 0
+      while (cursor < messages.length) {
+        const message = messages[cursor]
+        if (message === undefined) break
+        const indices = [cursor]
+        let next = cursor + 1
+        const opensToolCalls =
+          message.role === 'assistant' && message.blocks.some((b) => b.type === 'tool_use')
+        if (opensToolCalls) {
+          while (next < messages.length && messages[next]?.role === 'tool') {
+            indices.push(next)
+            next += 1
           }
         }
-        kept.push(message)
+        units.push({
+          indices,
+          tokens: indices.reduce((sum, i) => {
+            const m = messages[i]
+            return sum + (m === undefined ? 0 : messageTokens(m))
+          }, 0),
+        })
+        cursor = next
       }
-      projected = dropped > 0 ? [DROP_MARKER, ...kept] : messages
+
+      // Anchors: the system prompt, the task statement, and the newest unit.
+      const firstUserUnit = units.findIndex((unit) =>
+        unit.indices.some((i) => messages[i]?.role === 'user'),
+      )
+      const lastUnit = units.length - 1
+
+      const drop = new Set<number>()
+      for (let u = 0; u <= lastUnit && used > input.budgetTokens; u += 1) {
+        const unit = units[u]
+        if (unit === undefined) continue
+        if (u === firstUserUnit || u === lastUnit) continue
+        if (unit.indices.some((i) => messages[i]?.role === 'system')) continue
+        // Keep enough headroom that trimming does not immediately retrigger.
+        if (used - unit.tokens < input.budgetTokens * 0.6) continue
+        for (const i of unit.indices) drop.add(i)
+        used -= unit.tokens
+        dropped += unit.indices.length
+      }
+
+      if (drop.size > 0) {
+        const kept = messages.filter((_, i) => !drop.has(i))
+        projected = [DROP_MARKER, ...kept]
+      }
     }
   }
+
+  // Fail loudly here rather than letting the provider answer with a 400 that
+  // looks like a model problem.
+  validateToolPairing(projected)
 
   const toolNames = input.tools.map((tool) => tool.name)
   const digest = createHash('sha256')
