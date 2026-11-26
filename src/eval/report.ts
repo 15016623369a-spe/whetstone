@@ -57,6 +57,10 @@ export function renderMarkdown(
     '> `trims` / `compactions` count how often the intervention actually fired. A row where these are 0 ' +
       'did not test anything, whatever the success rate says.',
   )
+  lines.push(
+    '> `exhausted` counts runs that hit a step or token allowance. Those are not wrong answers — ' +
+      'check this column before reading a 0% as a failure.',
+  )
   lines.push('')
 
   const tiersPresent = [1, 2, 3].filter((tier) =>
@@ -92,16 +96,16 @@ export function renderMarkdown(
   lines.push('## Cost')
   lines.push('')
   lines.push(
-    '| configuration | input tok | output tok | peak context | tools/run | steps/run | trims | compactions | subagents | est. $/task |',
+    '| configuration | input tok | output tok | peak context | tools/run | steps/run | trims | compactions | subagents | exhausted | est. $/task |',
   )
-  lines.push('|---|---|---|---|---|---|---|---|---|---|')
+  lines.push('|---|---|---|---|---|---|---|---|---|---|---|')
   for (const row of aggregates) {
     lines.push(
       `| ${row.label} | ${Math.round(row.meanInputTokens).toLocaleString()} | ` +
         `${Math.round(row.meanOutputTokens).toLocaleString()} | ` +
         `${Math.round(row.meanPeakContextTokens).toLocaleString()} | ` +
         `${row.meanToolCalls.toFixed(1)} | ${row.meanSteps.toFixed(1)} | ${row.contextTrims} | ` +
-        `${row.compactions} | ${row.subagents} | ${usd(row.meanInputTokens, row.meanOutputTokens)} |`,
+        `${row.compactions} | ${row.subagents} | ${row.exhausted} | ${usd(row.meanInputTokens, row.meanOutputTokens)} |`,
     )
   }
   lines.push('')

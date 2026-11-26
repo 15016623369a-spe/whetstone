@@ -319,6 +319,12 @@ export interface Aggregate {
   contextTrims: number
   subagents: number
   errors: number
+  /**
+   * Runs that ran out of step or token allowance rather than answering.
+   * Kept separate from `errors` (the harness broke) and from plain failure
+   * (the agent answered wrongly) because those are three different claims.
+   */
+  exhausted: number
 }
 
 function mean(values: readonly number[]): number {
@@ -384,6 +390,8 @@ export function aggregate(
       contextTrims: runs.reduce((sum, r) => sum + r.contextTrims, 0),
       subagents: runs.reduce((sum, r) => sum + r.subagents, 0),
       errors: runs.filter((r) => r.error !== undefined).length,
+      exhausted: runs.filter((r) => r.stopKind === 'no-progress' || r.stopKind === 'budget')
+        .length,
     }
   })
 }
