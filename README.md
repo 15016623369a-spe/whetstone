@@ -461,11 +461,11 @@ Prior art that shaped the design:
 
 ## Related
 
-- **[simple-agent](https://github.com/15016623369a-spe/simple-agent)** — a
-  zero-dependency Python harness built on the same five invariants. It is the
-  implementation; this repository is the measurement of what such choices are
-  worth. If you want an agent, start there. If you want to know which of its
-  components earn their place, run this.
+- **[RepoLedger](https://github.com/15016623369a-spe/repoledger)** — a
+  zero-dependency Python harness built on the same invariants: repository wiki
+  generation, approvals, resume, MCP. It is the implementation; this repository
+  is the measurement of what such choices are worth. It also passes all eleven
+  tasks here ([`tools/foreign-harness.py`](tools/foreign-harness.py)).
 - [`docs/writeup.md`](docs/writeup.md) — the narrative version of the results.
 - [中文发布版](https://juejin.cn/post/7712307777095696424) — the same write-up on 掘金.
 - [`docs/adding-a-task.md`](docs/adding-a-task.md) — how to point the lab at
