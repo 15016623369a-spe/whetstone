@@ -123,30 +123,31 @@ export function planCompaction(
   const cutoff = events.length - config.keepRecentEvents
   if (cutoff <= startIndex) return undefined
 
-  // Cut where no tool call can be stranded. A single turn often has no
-  // turn/end to cut at, so step alignment is what actually matters: cut after
-  // the *final* result of a tool batch, never between a tool_use and its
-  // results — providers reject orphaned tool results.
+  // A cut is safe exactly where no tool call is still awaiting a result.
+  //
+  // If every call made so far has been answered, hiding the prefix cannot
+  // orphan a result — a hidden call's results are necessarily hidden too.
+  // Checking the *immediately* next event is not enough: parallel calls
+  // interleave as assistant -> call -> result -> call -> result, so a cut
+  // between two results of the same batch looks like a batch boundary.
+  const settled: boolean[] = []
+  {
+    const pending = new Set<string>()
+    for (const event of events) {
+      if (event.type === 'assistant/message') {
+        for (const use of event.toolUses) pending.add(use.id)
+      } else if (event.type === 'tool/result') {
+        pending.delete(event.callId)
+      }
+      settled.push(pending.size === 0)
+    }
+  }
+
   let cutIndex = -1
   for (let i = cutoff; i >= startIndex; i -= 1) {
-    const event = events[i]
-    if (event === undefined) continue
-    if (event.type === 'turn/end') {
+    if (settled[i] === true && events[i]?.type !== 'turn/start') {
       cutIndex = i
       break
-    }
-    if (event.type === 'assistant/message' && event.toolUses.length === 0) {
-      cutIndex = i
-      break
-    }
-    if (event.type === 'tool/result') {
-      const next = events[i + 1]
-      const sameBatch =
-        next !== undefined && next.type === 'tool/result' && next.stepId === event.stepId
-      if (!sameBatch) {
-        cutIndex = i
-        break
-      }
     }
   }
   if (cutIndex < startIndex) return undefined

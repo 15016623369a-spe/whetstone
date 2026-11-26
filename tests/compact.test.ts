@@ -211,3 +211,73 @@ test('the summary records actions, not contents', () => {
   assert.match(summary, /request: do a long thing/)
   assert.match(summary, /tools succeeded: read×3/)
 })
+
+/* ---------------------------------------------- parallel tool call regression -- */
+
+/**
+ * The bug this guards against shipped once and produced `http 400` in a real
+ * ablation run. Parallel calls interleave as assistant -> call -> result ->
+ * call -> result, so a cut between two results of the *same* batch looks like a
+ * batch boundary to a naive "is the next event a result?" check. The mark then
+ * hides the assistant turn and the first two results while leaving the third
+ * result visible — an orphan the provider rejects.
+ */
+function parallelBatchTurn(steps: number, perStep: number): SessionEvent[] {
+  const events: SessionEvent[] = [
+    { seq: 0, at: 0, type: 'system/message', text: 'SYS' },
+    { seq: 1, at: 0, type: 'turn/start', turnId: 't1', input: 'go' },
+  ]
+  let seq = 2
+  for (let s = 0; s < steps; s += 1) {
+    const stepId = `s${s}`
+    events.push({ seq: seq++, at: 0, type: 'step/start', turnId: 't1', stepId })
+    const ids = Array.from({ length: perStep }, (_, k) => `c${s}_${k}`)
+    events.push({
+      seq: seq++,
+      at: 0,
+      type: 'assistant/message',
+      turnId: 't1',
+      stepId,
+      text: '',
+      toolUses: ids.map((id) => ({ id, name: 'read', input: { path: 'x' } })),
+      usage: { inputTokens: 1, outputTokens: 1 },
+    })
+    for (const id of ids) {
+      events.push({ seq: seq++, at: 0, type: 'tool/call', turnId: 't1', stepId, callId: id, name: 'read', input: {} })
+      events.push({ seq: seq++, at: 0, type: 'tool/result', turnId: 't1', stepId, callId: id, name: 'read', ok: true, content: 'x'.repeat(400), durationMs: 1 })
+    }
+  }
+  return events
+}
+
+test('no cut point in a parallel-call batch can orphan a result', () => {
+  let planned = 0
+  for (const perStep of [2, 3, 4]) {
+    for (const keepRecent of [3, 5, 7, 9, 11, 13]) {
+      const events = parallelBatchTurn(6, perStep)
+      const plan = planCompaction(
+        events,
+        { mode: 'threshold', thresholdTokens: 1, keepRecentEvents: keepRecent, minEvents: 2 },
+        10_000,
+      )
+      if (plan === undefined) continue
+      planned += 1
+
+      const last = plan.covers[1]
+      // Everything the mark hides must be closed: no call may be left open at the cut.
+      const hiddenCalls = new Set<string>()
+      const hiddenResults = new Set<string>()
+      for (const event of events) {
+        if (event.seq < plan.covers[0] || event.seq > last) continue
+        if (event.type === 'assistant/message') for (const u of event.toolUses) hiddenCalls.add(u.id)
+        if (event.type === 'tool/result') hiddenResults.add(event.callId)
+      }
+      assert.deepEqual(
+        [...hiddenCalls].sort(),
+        [...hiddenResults].sort(),
+        `perStep=${perStep} keepRecent=${keepRecent}: the hidden range must close every call it opens`,
+      )
+    }
+  }
+  assert.ok(planned > 0, 'the property test never exercised a real plan')
+})
