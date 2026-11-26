@@ -3,4 +3,3 @@ runs/
 .npm-cache/
 *.log
 .DS_Store
-.github/workflows/ci.yml
