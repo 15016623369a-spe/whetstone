@@ -1,11 +1,11 @@
-# harness-lab
+# whetstone
 
 **An ablation lab for agent harness design.** Not another agent — a way to find out whether the agent's scaffolding actually does anything.
 
 Most agent projects can tell you *that* they have compaction, lazy tool schemas and subagents. Almost none can tell you what those features are worth. This one is built to answer that question with numbers: same model, same tasks, one harness feature toggled at a time.
 
 ```
-$ hlab smoke
+$ whet smoke
   steps        5
   tool calls   4
   stop reason  goal
@@ -20,7 +20,7 @@ Runs offline. No API key needed for the mechanics.
 
 Between 2025 and 2026 the field's attention moved from prompts to the **harness** — the runtime around the model that decides what it sees, what it can do, and when it is done. The claim is everywhere ("context engineering matters more than the model"), but the evidence is usually anecdotal.
 
-`harness-lab` makes one narrow, checkable claim:
+`whetstone` makes one narrow, checkable claim:
 
 > Given the same model and the same tasks, how much of the outcome is attributable to each harness component?
 
@@ -115,7 +115,7 @@ the kernel, and the runtime asks the kernel for a `loop` rather than constructin
 `new Harness()`.
 
 ```
-$ hlab plugins
+$ whet plugins
 six seams, six plugins — every composition below runs the same loop:
 
   baseline  (baseline)
@@ -196,7 +196,7 @@ That is the concrete version of *"completion must be bound to observable state o
 ### 4. Delegation keeps the parent context flat
 
 ```
-$ hlab subagent-demo
+$ whet subagent-demo
   metric                       inline    delegated
   ──────                       ──────    ─────────
   parent peak context          22,560          190

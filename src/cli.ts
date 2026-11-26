@@ -27,7 +27,7 @@ import { composition, createAgent } from './runtime.ts'
 import { RoutedScriptedProvider, ScriptedProvider, modelFromEnv, providerFromEnv } from './llm/provider.ts'
 import type { ScriptedTurn } from './llm/provider.ts'
 
-const DATA_ROOT = resolve(process.env.HLAB_DATA ?? join(process.cwd(), 'runs'))
+const DATA_ROOT = resolve(process.env.WHET_DATA ?? join(process.cwd(), 'runs'))
 
 function log(message: string): void {
   process.stdout.write(`${message}\n`)
@@ -89,7 +89,7 @@ const SMOKE_PLAN: ScriptedTurn[] = [
 
 async function commandSmoke(): Promise<number> {
   const task = taskById('bugfix-add')
-  log('harness-lab smoke — offline, deterministic, no API key required')
+  log('whetstone smoke — offline, deterministic, no API key required')
   log(`task: ${task.id} (${task.category})`)
   log('')
 
@@ -121,7 +121,7 @@ async function commandSmoke(): Promise<number> {
 
   if (!outcome.pass) return 1
   log('')
-  log(`Next: hlab replay ${outcome.sessionDir}`)
+  log(`Next: whet replay ${outcome.sessionDir}`)
   return 0
 }
 
@@ -159,7 +159,7 @@ async function commandEval(flags: Flags): Promise<number> {
     return 1
   }
 
-  log(`harness-lab eval — ${tasks.length} tasks × ${ablations.length} configs × ${trials} trials`)
+  log(`whetstone eval — ${tasks.length} tasks × ${ablations.length} configs × ${trials} trials`)
   log(`harness ${harnessVersion ?? '?'}@${commit ?? '?'}`)
   log(`model: ${model}`)
   log(`out:   ${outDir}`)
@@ -268,7 +268,7 @@ function formatEvent(event: SessionEvent): string {
 function commandReplay(positional: readonly string[]): number {
   const target = positional[0]
   if (target === undefined) {
-    log('usage: hlab replay <session-dir>')
+    log('usage: whet replay <session-dir>')
     return 1
   }
   const dir = resolve(target)
@@ -306,7 +306,7 @@ function commandReplay(positional: readonly string[]): number {
 async function commandResume(positional: readonly string[]): Promise<number> {
   const target = positional[0]
   if (target === undefined) {
-    log('usage: hlab resume <session-dir>')
+    log('usage: whet resume <session-dir>')
     return 1
   }
   const dir = resolve(target)
@@ -393,7 +393,7 @@ function gitCommit(): string | undefined {
 const DEMO_LINES = 400
 
 function demoWorkspace(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'hlab-subdemo-'))
+  const dir = mkdtempSync(join(tmpdir(), 'whet-subdemo-'))
   const body = Array.from({ length: DEMO_LINES }, (_, i) => `line ${i}: ${'x'.repeat(60)}`).join('\n')
   writeFileSync(join(dir, 'big.txt'), `${body}\n`)
   return dir
@@ -471,7 +471,7 @@ async function measureDelegated(): Promise<{ peak: number; parentTokens: number;
 }
 
 async function commandSubagentDemo(): Promise<number> {
-  log('harness-lab subagent demo — offline, deterministic, no API key required')
+  log('whetstone subagent demo — offline, deterministic, no API key required')
   log('')
   log('  A: one agent reads a 400-line file ten times')
   log('  B: the same work, delegated to a subagent')
@@ -549,7 +549,7 @@ function commandTasks(): number {
 async function commandRun(flags: Flags): Promise<number> {
   const taskId = flagString(flags, 'task')
   if (taskId === undefined) {
-    log('usage: hlab run --task <id> [--die-after N]')
+    log('usage: whet run --task <id> [--die-after N]')
     log(`available: ${TASKS.map((t) => t.id).join(', ')}`)
     return 1
   }
@@ -589,7 +589,7 @@ async function commandRun(flags: Flags): Promise<number> {
       if (dieAfter > 0 && seen >= dieAfter) {
         log('')
         log(`[simulated kill after ${seen} events: no turn/end is written]`)
-        log(`resume with: hlab resume ${session.dir}`)
+        log(`resume with: whet resume ${session.dir}`)
         process.exit(137)
       }
     },
@@ -602,7 +602,7 @@ async function commandRun(flags: Flags): Promise<number> {
   log('')
   log(`stopped: ${metrics.reason.kind} · ${metrics.steps} steps · ${metrics.toolCalls} tools`)
   log(`session: ${session.dir}`)
-  log(`replay:  hlab replay ${session.dir}`)
+  log(`replay:  whet replay ${session.dir}`)
   return 0
 }
 
@@ -632,24 +632,26 @@ async function main(): Promise<number> {
     default:
       log(`harness-lab — an ablation lab for agent harness design
 
+whetstone — an ablation lab for agent harness design
+
 usage:
-  hlab smoke                       offline end-to-end check (no API key)
-  hlab tasks                       list the task suite
-  hlab plugins                     show the composed plugin tree per ablation
-  hlab subagent-demo               show delegation keeping the parent context flat
-  hlab run --task <id>             run one task against a real model
-  hlab eval [--trials 3]           run the ablation matrix
+  whet smoke                       offline end-to-end check (no API key)
+  whet tasks                       list the task suite
+  whet plugins                     show the composed plugin tree per ablation
+  whet subagent-demo               show delegation keeping the parent context flat
+  whet run --task <id>             run one task against a real model
+  whet eval [--trials 3]           run the ablation matrix
             [--task <id>] [--config <id>] [--model <id>]
             [--out <dir>] [--append] [--all-tasks]
-  hlab resume <session-dir>        continue a session that was killed mid-turn
-  hlab replay <session-dir>        re-derive a session from its log
-  hlab sessions                    list recorded sessions
+  whet resume <session-dir>        continue a session that was killed mid-turn
+  whet replay <session-dir>        re-derive a session from its log
+  whet sessions                    list recorded sessions
 
 env:
   HARNESS_API_KEY    API key for the model provider
   HARNESS_BASE_URL   default https://api.deepseek.com/v1
   HARNESS_MODEL      default deepseek-chat (or pass --model)
-  HLAB_DATA          data root, default ./runs`)
+  WHET_DATA          data root, default ./runs`)
       return flags.command === 'help' ? 0 : 1
   }
 }

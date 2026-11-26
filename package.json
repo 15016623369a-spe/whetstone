@@ -1,11 +1,11 @@
 {
-  "name": "harness-lab",
+  "name": "whetstone",
   "version": "0.1.0",
   "private": true,
-  "description": "An ablation lab for agent harness design: does compaction, subagent isolation, and lazy tool schemas actually help?",
+  "description": "An ablation lab for agent harness design: what are compaction, lazy schemas and subagents actually worth?",
   "type": "module",
   "bin": {
-    "hlab": "./src/cli.ts"
+    "whet": "./src/cli.ts"
   },
   "engines": {
     "node": ">=23.6"

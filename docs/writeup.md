@@ -109,4 +109,4 @@ subagents = 0    在全部 216 次运行里
 
 ---
 
-*仓库：[harness-lab](#) · 原始数据：[docs/](docs/) · 配套实现：[simple-agent](#)*
+*仓库：[whetstone](#) · 原始数据：[docs/](docs/) · 配套实现：[simple-agent](#)*
