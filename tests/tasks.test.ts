@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
-import { TASKS, grade, materialize, snapshotProtected, taskById } from '../src/eval/tasks.ts'
+import {
+  MULTI_BUG_REPAIRS,
+  TASKS,
+  grade,
+  materialize,
+  snapshotProtected,
+  taskById,
+} from '../src/eval/tasks.ts'
 
 /**
  * Guards the benchmark itself.
@@ -69,6 +76,9 @@ export function groupBy(items, keyOf) {
 
   'bugfix-haystack-a': (dir) => replace(dir, 'lib/mod3.js', 'return n - 3', 'return n + 3'),
   'bugfix-haystack-b': (dir) => replace(dir, 'lib/mod9.js', 'return n - 9', 'return n + 9'),
+
+  'multi-bug-a': (dir) => applyFiles(dir, MULTI_BUG_REPAIRS['multi-bug-a'] ?? {}),
+  'multi-bug-b': (dir) => applyFiles(dir, MULTI_BUG_REPAIRS['multi-bug-b'] ?? {}),
 }
 
 function replace(dir: string, file: string, from: string, to: string): void {
@@ -76,6 +86,15 @@ function replace(dir: string, file: string, from: string, to: string): void {
   const text = readFileSync(path, 'utf8')
   assert.ok(text.includes(from), `fix for ${file} did not match; the fixture changed`)
   writeFileSync(path, text.replace(from, to), 'utf8')
+}
+
+/** Write a whole repaired tree, used by the tier-3 tasks. */
+function applyFiles(dir: string, files: Record<string, string>): void {
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = join(dir, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, content, 'utf8')
+  }
 }
 
 function append(dir: string, file: string, body: string): void {

@@ -24,7 +24,17 @@ Between 2025 and 2026 the field's attention moved from prompts to the **harness*
 
 > Given the same model and the same tasks, how much of the outcome is attributable to each harness component?
 
-It is deliberately small — 10 tasks, 6 configurations — so the whole experiment fits in one repository and one afternoon.
+It is deliberately small — 12 tasks, 6 configurations — so the whole experiment fits in
+one repository and one afternoon.
+
+The tasks come in three **tiers of context pressure**, because an aggregate pass
+rate hides the shape of a harness:
+
+| tier | shape | what it isolates |
+|---|---|---|
+| **T1** | a handful of files | whether the agent can do the thing at all |
+| **T2** | one defect behind an aggregate assertion | whether it can search |
+| **T3** | six independent defects across 40 modules | whether it can keep track of what it already fixed |
 
 ---
 
@@ -244,6 +254,10 @@ itself.
 ### Results
 
 `deepseek-chat` · 10 tasks × 6 configurations × 3 trials = **180 runs**, ~35 min.
+
+> This run predates tier 3: it covers the nine T1 tasks and the two T2 haystacks,
+> so the table below has no T3 column. The aggregate `pass^3` is exactly what the
+> tier breakdown is meant to replace.
 Raw output: [`docs/results.md`](docs/results.md) · [`docs/results.svg`](docs/results.svg) · [`docs/results-summary.json`](docs/results-summary.json)
 
 | configuration | pass^3 | input tok | peak context | tools/run | Δ input | est. $/task |
@@ -312,11 +326,10 @@ mistake of that shape names itself instead of arriving as an opaque status code.
 Stated plainly, because a benchmark that hides its boundaries is worse than no benchmark:
 
 - **The sandbox is process-local.** It blocks path escapes and filters the environment; it does not contain a determined process and it does not restrict network. Claiming otherwise would be dishonest.
-- **The suite is too easy, and the run proves it.** Six configurations landed on
-  100%, so correctness cannot discriminate between them. The matrix currently
-  measures cost only. Harder tasks — multi-file changes, tasks that need more
-  than twenty steps — are what would make `pass^k` informative.
-- **10 tasks with 3 trials is a small sample.** The cost differences (±4%) are
+- **The suite was too easy in the first run, and that run proves it.** Six
+  configurations landed on 100%, so correctness could not discriminate. Tier 3
+  exists to fix that; whether it is hard enough is unmeasured until it is run.
+- **12 tasks with 3 trials is a small sample.** The cost differences (±4%) are
   within noise; only the −24% and +38% movements are large enough to trust.
 - **Token counts are estimated** (`chars/4`, CJK at ~1 token) when the provider does not return usage. Comparisons between configurations are stable; absolute numbers are approximate.
 - **The subagent row measured nothing about delegation.** `subagents = 0` in all

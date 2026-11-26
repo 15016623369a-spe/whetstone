@@ -59,6 +59,36 @@ export function renderMarkdown(
   )
   lines.push('')
 
+  const tiersPresent = [1, 2, 3].filter((tier) =>
+    aggregates.some((row) => row.byTier[tier as 1 | 2 | 3].tasks > 0),
+  )
+  if (tiersPresent.length > 1) {
+    lines.push('### By task tier')
+    lines.push('')
+    lines.push(
+      '`T1` a handful of files · `T2` one defect hidden behind an aggregate assertion · ' +
+        '`T3` many independent defects across a large tree.',
+    )
+    lines.push('')
+    lines.push(
+      `| configuration | ${tiersPresent.map((t) => `T${t}`).join(' | ')} |`,
+    )
+    lines.push(`|---|${tiersPresent.map(() => '---').join('|')}|`)
+    for (const row of aggregates) {
+      const cells = tiersPresent.map((tier) => {
+        const stats = row.byTier[tier as 1 | 2 | 3]
+        return stats.tasks === 0 ? '—' : pct(stats.passHatK)
+      })
+      lines.push(`| ${row.label} | ${cells.join(' | ')} |`)
+    }
+    lines.push('')
+    lines.push(
+      '> This is the table that matters. An aggregate pass rate hides the shape of a harness: ' +
+        'configurations converge on easy tasks and separate only under context pressure.',
+    )
+    lines.push('')
+  }
+
   lines.push('## Cost')
   lines.push('')
   lines.push(

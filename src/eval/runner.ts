@@ -23,7 +23,7 @@ import type { HarnessConfig } from '../harness/loop.ts'
 import type { LlmProvider } from '../llm/provider.ts'
 import { composition, createAgent } from '../runtime.ts'
 import { grade, materialize, snapshotProtected } from './tasks.ts'
-import type { TaskSpec } from './tasks.ts'
+import type { TaskSpec, TaskTier } from './tasks.ts'
 
 export type CompactorKind = 'extractive' | 'none'
 export type ContextKind = 'default' | 'naive'
@@ -110,6 +110,7 @@ export const ABLATIONS: Ablation[] = [
 export interface TrialOutcome {
   taskId: string
   category: string
+  tier: TaskTier
   ablationId: string
   trial: number
   pass: boolean
@@ -177,7 +178,13 @@ async function runTrial(
   materialize(task, workspace)
   const before = snapshotProtected(task, workspace)
 
-  const base = { taskId: task.id, category: task.category, ablationId: ablation.id, trial }
+  const base = {
+    taskId: task.id,
+    category: task.category,
+    tier: task.tier,
+    ablationId: ablation.id,
+    trial,
+  }
   const failed = (error: string, sessionDir: string): TrialOutcome => ({
     ...base,
     pass: false,
@@ -234,8 +241,14 @@ async function runTrial(
       config: {
         ...ablation.overrides,
         model: options.model,
-        budget: DEFAULT_BUDGET,
-        maxStepsPerTurn: 20,
+        // Tier 3 needs room: six independent defects is a long horizon, and a
+        // budget that cuts it short would look like a harness failure.
+        budget: {
+          ...DEFAULT_BUDGET,
+          toolCalls: task.tier === 3 ? 160 : 80,
+          inputTokens: task.tier === 3 ? 2_000_000 : 600_000,
+        },
+        maxStepsPerTurn: task.tier === 3 ? 45 : 24,
         enableSubagent: ablation.subagent === true,
       },
     })
@@ -277,10 +290,20 @@ async function runTrial(
   }
 }
 
+export interface TierStats {
+  tasks: number
+  runs: number
+  passes: number
+  /** Fraction of tasks in this tier where every trial passed. */
+  passHatK: number
+}
+
 export interface Aggregate {
   ablationId: string
   label: string
   hypothesis: string
+  /** Success broken down by context pressure, which is where configurations differ. */
+  byTier: Record<TaskTier, TierStats>
   runs: number
   passes: number
   passRate: number
@@ -308,8 +331,30 @@ export function aggregate(
   ablations: readonly Ablation[],
   trials: number,
 ): Aggregate[] {
+  const tiers: TaskTier[] = [1, 2, 3]
+
   return ablations.map((ablation) => {
     const runs = outcomes.filter((o) => o.ablationId === ablation.id)
+
+    const byTier: Record<TaskTier, TierStats> = { 1: { tasks: 0, runs: 0, passes: 0, passHatK: 0 }, 2: { tasks: 0, runs: 0, passes: 0, passHatK: 0 }, 3: { tasks: 0, runs: 0, passes: 0, passHatK: 0 } }
+    for (const tier of tiers) {
+      const tierRuns = runs.filter((r) => r.tier === tier)
+      const perTask = new Map<string, TrialOutcome[]>()
+      for (const run of tierRuns) {
+        const list = perTask.get(run.taskId) ?? []
+        list.push(run)
+        perTask.set(run.taskId, list)
+      }
+      const solved = [...perTask.values()].filter(
+        (list) => list.length === trials && list.every((r) => r.pass),
+      ).length
+      byTier[tier] = {
+        tasks: perTask.size,
+        runs: tierRuns.length,
+        passes: tierRuns.filter((r) => r.pass).length,
+        passHatK: perTask.size === 0 ? 0 : solved / perTask.size,
+      }
+    }
     const byTask = new Map<string, TrialOutcome[]>()
     for (const run of runs) {
       const list = byTask.get(run.taskId) ?? []
@@ -324,6 +369,7 @@ export function aggregate(
       ablationId: ablation.id,
       label: ablation.label,
       hypothesis: ablation.hypothesis,
+      byTier,
       runs: runs.length,
       passes: runs.filter((r) => r.pass).length,
       passRate: runs.length === 0 ? 0 : runs.filter((r) => r.pass).length / runs.length,

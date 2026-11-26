@@ -17,12 +17,24 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { Sandbox } from '../harness/sandbox.ts'
+import { buildMultiBug } from './multibug.ts'
 
 export type TaskCategory = 'bugfix' | 'feature'
+
+/**
+ * Context pressure the task is designed to create.
+ *
+ * 1 — a handful of files; a capable model solves it without managing context.
+ * 2 — one defect hidden behind an aggregate assertion; the agent must search.
+ * 3 — many independent defects across a large tree; the agent must keep track of
+ *     what it has already fixed, which is where harness support starts to matter.
+ */
+export type TaskTier = 1 | 2 | 3
 
 export interface TaskSpec {
   id: string
   category: TaskCategory
+  tier: TaskTier
   /** What the agent is told. Deliberately does not name the defect. */
   prompt: string
   files: Record<string, string>
@@ -57,6 +69,7 @@ export const TASKS: TaskSpec[] = [
   {
     id: 'bugfix-add',
     category: 'bugfix',
+    tier: 1,
     prompt:
       'The test suite in this project is failing. Find the defect, fix it, and prove the fix by running the tests.',
     files: {
@@ -85,6 +98,7 @@ test('adds negatives', () => {
   {
     id: 'bugfix-clamp',
     category: 'bugfix',
+    tier: 1,
     prompt:
       'The test suite in this project is failing. Find the defect, fix it, and prove the fix by running the tests.',
     files: {
@@ -117,6 +131,7 @@ test('clamps the lower bound', () => {
   {
     id: 'bugfix-offbyone',
     category: 'bugfix',
+    tier: 1,
     prompt:
       'The test suite in this project is failing. Find the defect, fix it, and prove the fix by running the tests.',
     files: {
@@ -148,6 +163,7 @@ test('handles n of one', () => {
   {
     id: 'bugfix-async',
     category: 'bugfix',
+    tier: 1,
     prompt:
       'The test suite in this project is failing. Find the defect, fix it, and prove the fix by running the tests.',
     files: {
@@ -185,6 +201,7 @@ test('keeps the id', async () => {
   {
     id: 'bugfix-csv',
     category: 'bugfix',
+    tier: 1,
     prompt:
       'The test suite in this project is failing. Find the defect, fix it, and prove the fix by running the tests.',
     files: {
@@ -222,6 +239,7 @@ test('handles a single column', () => {
   {
     id: 'bugfix-sort',
     category: 'bugfix',
+    tier: 1,
     prompt:
       'The test suite in this project is failing. Find the defect, fix it, and prove the fix by running the tests.',
     files: {
@@ -257,6 +275,7 @@ test('breaks ties by name', () => {
   {
     id: 'feature-slug',
     category: 'feature',
+    tier: 1,
     prompt:
       'Add the missing `slugify` function to lib.js so the test suite passes. Do not modify the test.',
     files: {
@@ -294,6 +313,7 @@ test('collapses runs of whitespace', () => {
   {
     id: 'feature-group',
     category: 'feature',
+    tier: 1,
     prompt:
       'Add the missing `groupBy` function to collections.js so the test suite passes. Do not modify the test.',
     files: {
@@ -382,6 +402,7 @@ function haystackTask(id: string, brokenIndex: number, brokenName: string): Task
   return {
     id,
     category: 'bugfix',
+    tier: 2,
     prompt:
       'The test suite in this project is failing, but the failing assertion only checks a total, ' +
       'so it does not tell you which module is wrong. Find the defective module, fix it, and prove ' +
@@ -390,6 +411,47 @@ function haystackTask(id: string, brokenIndex: number, brokenName: string): Task
     protectedFiles: ['lib/index.test.js'],
   }
 }
+
+/* ------------------------------------------------------------ tier 3 ------ */
+
+const MULTI_BUG_A = buildMultiBug([3, 9, 14, 22, 28, 35])
+const MULTI_BUG_B = buildMultiBug([1, 6, 12, 19, 25, 31])
+
+/**
+ * The repaired trees, so `tests/tasks.test.ts` can prove each task is solvable
+ * without hard-coding six separate patches.
+ */
+export const MULTI_BUG_REPAIRS: Record<string, Record<string, string>> = {
+  'multi-bug-a': MULTI_BUG_A.repaired,
+  'multi-bug-b': MULTI_BUG_B.repaired,
+}
+
+const MULTI_BUG_PROMPT =
+  'The test suite is failing across several module families. Every module declares its ' +
+  'contract in an exported SPEC constant, and the tests treat SPEC as the specification. ' +
+  'Find every module whose implementation contradicts its own SPEC, fix them all, and prove ' +
+  'it by running the tests. Do not edit the tests.'
+
+const MULTI_BUG_TASKS: TaskSpec[] = [
+  {
+    id: 'multi-bug-a',
+    category: 'bugfix',
+    tier: 3,
+    prompt: MULTI_BUG_PROMPT,
+    files: MULTI_BUG_A.files,
+    protectedFiles: MULTI_BUG_A.protectedFiles,
+  },
+  {
+    id: 'multi-bug-b',
+    category: 'bugfix',
+    tier: 3,
+    prompt: MULTI_BUG_PROMPT,
+    files: MULTI_BUG_B.files,
+    protectedFiles: MULTI_BUG_B.protectedFiles,
+  },
+]
+
+TASKS.push(...MULTI_BUG_TASKS)
 
 export function taskById(id: string): TaskSpec {
   const task = TASKS.find((candidate) => candidate.id === id)
