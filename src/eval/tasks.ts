@@ -414,8 +414,8 @@ function haystackTask(id: string, brokenIndex: number, brokenName: string): Task
 
 /* ------------------------------------------------------------ tier 3 ------ */
 
-const MULTI_BUG_A = buildMultiBug([3, 9, 14, 22, 28, 35])
-const MULTI_BUG_B = buildMultiBug([1, 6, 12, 19, 25, 31])
+const MULTI_BUG_A = buildMultiBug('a')
+const MULTI_BUG_B = buildMultiBug('b')
 
 /**
  * The repaired trees, so `tests/tasks.test.ts` can prove each task is solvable
@@ -427,10 +427,10 @@ export const MULTI_BUG_REPAIRS: Record<string, Record<string, string>> = {
 }
 
 const MULTI_BUG_PROMPT =
-  'The test suite is failing across several module families. Every module declares its ' +
-  'contract in an exported SPEC constant, and the tests treat SPEC as the specification. ' +
-  'Find every module whose implementation contradicts its own SPEC, fix them all, and prove ' +
-  'it by running the tests. Do not edit the tests.'
+  'The test suite is failing. Several modules in lib/ do not honour the contract stated in ' +
+  'their header comment; the tests encode that contract. Find every module whose behaviour ' +
+  'contradicts its own documentation, fix them all, and prove it by running the tests. ' +
+  'Do not edit the tests.'
 
 const MULTI_BUG_TASKS: TaskSpec[] = [
   {

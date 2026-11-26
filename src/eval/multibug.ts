@@ -1,250 +1,345 @@
 /**
- * Tier-3 task family: a repository that is too large to hold in your head.
+ * Tier-3 tasks: hand-authored modules, semantic defects.
  *
- * The two haystack tasks (tier 2) hide *one* defect behind an aggregate
- * assertion. This family hides **six**, spread across four independent module
- * families, so a single grep cannot find them and a single fix does not turn
- * anything green.
+ * The previous version of this file generated modules from a template. It failed
+ * honestly and instructively: every module shared one body shape, `SPEC` was a
+ * machine-readable contract, and the padding comments were identical — so an
+ * agent collapsed a 70 KB tree with `grep -v` and repaired four defects with one
+ * `sed`. It measured regular-expression skill, not context management.
  *
- * Each module declares its contract in an exported `SPEC` constant and then
- * implements it. The defect lives in the implementation, never in the spec — so
- * the work is to read a module, compare the body against its stated contract,
- * and notice the disagreement. The group test asserts the *sum of deviations*
- * across ten modules, which is zero only when all ten are correct; a failure
- * tells you which family is broken but not which module inside it.
+ * This version is written by hand, and the defects are semantic:
  *
- * Four defect shapes are used on purpose:
- *   wrong operator · off-by-one · missing bound · wrong slice direction
+ *   off-by-one at a boundary · missing `await` · argument mutation ·
+ *   swallowed error · string/number confusion · missing clamp bound ·
+ *   lexicographic sort · wrong slice direction
+ *
+ * None of these can be repaired by pattern substitution, because the code is
+ * syntactically plausible — only its behaviour is wrong. There is no `SPEC`
+ * export: the contract is a sentence in a comment, so it has to be read.
  */
 
 export interface MultiBugBuild {
-  /** The broken tree the agent starts from. */
   files: Record<string, string>
-  /** The same tree with every defect repaired; used by the solvability test. */
   repaired: Record<string, string>
-  /** Which modules are broken, for the fix table and for assertions. */
-  broken: number[]
-  /** Files the grader hashes; editing these fails the task. */
+  broken: string[]
   protectedFiles: string[]
 }
 
 const PKG = `${JSON.stringify({ type: 'module', private: true }, null, 2)}\n`
 
-const FAMILY_OF = (id: number): 'A' | 'B' | 'C' | 'D' =>
-  id < 10 ? 'A' : id < 20 ? 'B' : id < 30 ? 'C' : 'D'
-
-interface SpecA {
-  kind: 'A'
-  m: number
-  b: number
-}
-interface SpecB {
-  kind: 'B'
-  k: number
-}
-interface SpecC {
-  kind: 'C'
-  lo: number
-  hi: number
-}
-interface SpecD {
-  kind: 'D'
-  k: number
+interface Module {
+  file: string
+  contract: string
+  correct: string
+  /** A syntactically plausible, semantically wrong variant. */
+  broken?: string
 }
 
-type Spec = SpecA | SpecB | SpecC | SpecD
+const MODULES: Module[] = [
+  {
+    file: 'sum-range',
+    contract: 'sumRange(n) returns 1 + 2 + ... + n. sumRange(0) is 0.',
+    correct: `export function sumRange(n) {
+  let total = 0
+  for (let i = 1; i <= n; i += 1) total += i
+  return total
+}`,
+    broken: `export function sumRange(n) {
+  let total = 0
+  for (let i = 1; i < n; i += 1) total += i
+  return total
+}`,
+  },
+  {
+    file: 'average',
+    contract:
+      'averageOf(values) returns the arithmetic mean. It throws RangeError when values is empty — an empty average is undefined, not zero.',
+    correct: `export function averageOf(values) {
+  if (values.length === 0) throw new RangeError('empty')
+  let total = 0
+  for (const v of values) total += v
+  return total / values.length
+}`,
+    broken: `export function averageOf(values) {
+  let total = 0
+  if (values.length === 0) return 0
+  for (const v of values) total += v
+  return total / values.length
+}`,
+  },
+  {
+    file: 'load-number',
+    contract:
+      'loadNumber(source, key) is async and resolves to the numeric value stored at key.',
+    correct: `export async function loadNumber(source, key) {
+  const raw = await source.read(key)
+  return Number(raw)
+}`,
+    broken: `export async function loadNumber(source, key) {
+  const raw = source.read(key)
+  return Number(raw)
+}`,
+  },
+  {
+    file: 'append-item',
+    contract:
+      'appendItem(list, item) returns a new array with item appended and leaves the argument untouched.',
+    correct: `export function appendItem(list, item) {
+  return [...list, item]
+}`,
+    broken: `export function appendItem(list, item) {
+  list.push(item)
+  return list
+}`,
+  },
+  {
+    file: 'parse-count',
+    contract: 'parseCount(text) returns the integer represented by text.',
+    correct: `export function parseCount(text) {
+  return Number.parseInt(text, 10)
+}`,
+    broken: `export function parseCount(text) {
+  return text
+}`,
+  },
+  {
+    file: 'clamp-unit',
+    contract: 'clampUnit(v) constrains v to the closed interval [0, 1].',
+    correct: `export function clampUnit(v) {
+  if (v < 0) return 0
+  if (v > 1) return 1
+  return v
+}`,
+    broken: `export function clampUnit(v) {
+  if (v < 0) return 0
+  return v
+}`,
+  },
+  {
+    file: 'slugify',
+    contract:
+      'slugify(text) lowercases, trims, replaces runs of whitespace with a single hyphen, and drops non-alphanumeric characters.',
+    correct: `export function slugify(text) {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\\s-]/g, '')
+    .replace(/\\s+/g, '-')
+}`,
+    broken: `export function slugify(text) {
+  return text
+    .trim()
+    .replace(/[^A-Za-z0-9\\s-]/g, '')
+    .replace(/\\s+/g, '-')
+}`,
+  },
+  {
+    file: 'tail-of',
+    contract: 'tailOf(items, k) returns the last k items, or all of them when k exceeds the length.',
+    correct: `export function tailOf(items, k) {
+  return items.slice(-k)
+}`,
+    broken: `export function tailOf(items, k) {
+  return items.slice(0, k)
+}`,
+  },
+  {
+    file: 'median',
+    contract: 'medianOf(numbers) returns the middle value of the sorted numbers.',
+    correct: `export function medianOf(numbers) {
+  const sorted = [...numbers].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
+}`,
+    broken: `export function medianOf(numbers) {
+  const sorted = [...numbers].sort()
+  return sorted[Math.floor(sorted.length / 2)]
+}`,
+  },
+  {
+    file: 'format-money',
+    contract: 'formatMoney(cents) formats a whole number of cents as dollars with two decimals.',
+    correct: `export function formatMoney(cents) {
+  return '$' + (cents / 100).toFixed(2)
+}`,
+  },
+  {
+    file: 'chunk',
+    contract: 'chunkOf(items, size) splits items into consecutive arrays of at most size items.',
+    correct: `export function chunkOf(items, size) {
+  const out = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}`,
+  },
+  {
+    file: 'unique',
+    contract: 'uniqueOf(items) removes duplicates, preserving first-seen order.',
+    correct: `export function uniqueOf(items) {
+  return [...new Set(items)]
+}`,
+  },
+  {
+    file: 'group-count',
+    contract: 'groupCount(items) returns an object mapping each distinct item to how often it occurs.',
+    correct: `export function groupCount(items) {
+  const out = {}
+  for (const item of items) out[item] = (out[item] ?? 0) + 1
+  return out
+}`,
+  },
+]
 
-function specFor(id: number): Spec {
-  switch (FAMILY_OF(id)) {
-    case 'A':
-      return { kind: 'A', m: (id % 4) + 2, b: (id % 7) + 1 }
-    case 'B':
-      return { kind: 'B', k: (id % 3) + 2 }
-    case 'C':
-      return { kind: 'C', lo: -((id % 5) + 1), hi: (id % 9) + 4 }
-    default:
-      return { kind: 'D', k: (id % 4) + 1 }
-  }
+/** Which modules a variant breaks. Chosen so no variant repeats a mechanism. */
+const VARIANTS: Record<string, string[]> = {
+  a: ['sum-range', 'load-number', 'append-item', 'median'],
+  b: ['average', 'parse-count', 'slugify', 'clamp-unit'],
 }
 
-const PAD = (id: number): string =>
-  Array.from(
-    { length: 12 },
-    (_, i) => `// maintenance note ${i}: module ${id} is used by the nightly reconciliation; do not change its shape`,
-  ).join('\n')
+const PAD = (file: string): string =>
+  `// ${file}: part of the shared numeric/string toolkit.
+// Callers depend on the exported names; the shapes here are stable.
+// See test/ for the behavioural expectations.`
+  .split('\n')
+  .join('\n')
 
-function specLiteral(spec: Spec): string {
-  switch (spec.kind) {
-    case 'A':
-      return `{ kind: 'A', m: ${spec.m}, b: ${spec.b} }`
-    case 'B':
-      return `{ kind: 'B', k: ${spec.k} }`
-    case 'C':
-      return `{ kind: 'C', lo: ${spec.lo}, hi: ${spec.hi} }`
-    default:
-      return `{ kind: 'D', k: ${spec.k} }`
-  }
-}
+function sourceOf(module: Module, broken: boolean): string {
+  const body = broken && module.broken !== undefined ? module.broken : module.correct
+  return `${PAD(module.file)}
+//
+// Contract: ${module.contract}
 
-function bodyFor(spec: Spec, broken: boolean): string {
-  switch (spec.kind) {
-    case 'A':
-      return broken
-        ? `  return n * SPEC.m - SPEC.b`
-        : `  return n * SPEC.m + SPEC.b`
-    case 'B':
-      return broken
-        ? `  return text.repeat(SPEC.k - 1)`
-        : `  return text.repeat(SPEC.k)`
-    case 'C':
-      return broken
-        ? `  return Math.min(value, SPEC.hi)`
-        : `  if (value < SPEC.lo) return SPEC.lo\n  if (value > SPEC.hi) return SPEC.hi\n  return value`
-    default:
-      return broken
-        ? `  return items.slice(0, SPEC.k)`
-        : `  return items.slice(-SPEC.k)`
-  }
-}
-
-function contractOf(spec: Spec): string {
-  switch (spec.kind) {
-    case 'A':
-      return `scale(n) === n * SPEC.m + SPEC.b`
-    case 'B':
-      return `stretch(text) === text repeated SPEC.k times`
-    case 'C':
-      return `clampTo(v) === v constrained to [SPEC.lo, SPEC.hi]`
-    default:
-      return `tail(items) === the last SPEC.k items`
-  }
-}
-
-const NOTIFICATION = [
-  '// Generated maintenance module. The contract above is normative;',
-  '// the tests read SPEC, so SPEC is the specification and the body',
-  '// is the implementation. If they disagree, the body is wrong.',
-].join('\n')
-
-function moduleSource(id: number, broken: boolean): string {
-  const spec = specFor(id)
-  const name = `mod${String(id).padStart(2, '0')}`
-  const fn =
-    spec.kind === 'A' ? 'scale' : spec.kind === 'B' ? 'stretch' : spec.kind === 'C' ? 'clampTo' : 'tail'
-  const params = spec.kind === 'A' ? 'n' : spec.kind === 'B' ? 'text' : spec.kind === 'C' ? 'value' : 'items'
-  return `// ${name}: ${contractOf(spec)}
-${NOTIFICATION}
-${PAD(id)}
-
-export const SPEC = ${specLiteral(spec)}
-
-export function ${fn}(${params}) {
-${bodyFor(spec, broken)}
-}
+${body}
 `
 }
 
-const BREAK_KIND: Record<number, string> = {
-  3: 'wrong operator',
-  9: 'wrong operator',
-  14: 'off by one',
-  22: 'missing lower bound',
-  28: 'missing lower bound',
-  35: 'wrong slice direction',
-}
-
-function probesFor(family: 'A' | 'B' | 'C' | 'D'): string {
-  switch (family) {
-    case 'A':
-      return `for (const n of [0, 1, 10, 37]) deviation += fn(n) - (n * spec.m + spec.b)`
-    case 'B':
-      return `for (const text of ['', 'ab', 'xyz']) deviation += fn(text).length - text.length * spec.k`
-    case 'C':
-      return `for (const v of [-99, -1, 0, 5, 99]) deviation += fn(v) - Math.min(spec.hi, Math.max(spec.lo, v))`
-    default:
-      // Compare contents, not just length: this family's defect returns a
-      // different slice of the same size, so a length check would miss it.
-      return [
-        'for (const items of [[], [1, 2, 3], [4, 5, 6, 7, 8]]) {',
-        '      const got = fn(items)',
-        '      const want = items.slice(-spec.k)',
-        '      const same = got.length === want.length && got.every((v, i) => v === want[i])',
-        '      deviation += same ? 0 : 1',
-        '    }',
-      ].join('\n    ')
-  }
-}
-
-function testSource(family: 'A' | 'B' | 'C' | 'D'): string {
-  const base = family === 'A' ? 0 : family === 'B' ? 10 : family === 'C' ? 20 : 30
-  const ids = Array.from({ length: 10 }, (_, i) => base + i)
-  const pad = (id: number): string => String(id).padStart(2, '0')
-
-  const imports = ids.map((id) => {
-    const name = `mod${pad(id)}`
-    return `import { ${name}_SPEC, ${name}_F as ${name} } from '../lib/index.js'`
-  })
-
-  const table = ids
-    .map((id) => {
-      const name = `mod${pad(id)}`
-      return `  { name: '${name}', spec: ${name}_SPEC, fn: ${name} },`
+function testSource(modules: Module[]): string {
+  const names = modules.map((m) => m.file.replace(/-/g, '_'))
+  const imports = modules
+    .map((m) => {
+      const exported = exportedName(m)
+      return `import { ${exported} as ${exported} } from '../lib/${m.file}.js'`
     })
     .join('\n')
 
+  const body = modules.map((m) => assertionFor(m)).join('\n\n')
+  void names
   return `import test from 'node:test'
 import assert from 'node:assert/strict'
 
-${imports.join('\n')}
+${imports}
 
-const modules = [
-${table}
-]
-
-/**
- * Asserts that the total deviation across this family is zero. A failure says
- * the family is broken, never which module — localising it is the task.
- */
-test('family ${family}: every module satisfies its declared contract', () => {
-  let deviation = 0
-  for (const { spec, fn } of modules) {
-    ${probesFor(family)}
-  }
-  assert.equal(deviation, 0, 'family ${family} has at least one module whose body contradicts its SPEC')
-})
+${body}
 `
 }
 
-export function buildMultiBug(broken: readonly number[]): MultiBugBuild {
+function exportedName(module: Module): string {
+  const match = /export (?:async )?function (\w+)/.exec(module.correct)
+  if (match?.[1] === undefined) throw new Error(`no export found in ${module.file}`)
+  return match[1]
+}
+
+function assertionFor(module: Module): string {
+  switch (module.file) {
+    case 'sum-range':
+      return `test('sumRange', () => {
+  assert.equal(sumRange(0), 0)
+  assert.equal(sumRange(1), 1)
+  assert.equal(sumRange(5), 15)
+})`
+    case 'average':
+      return `test('averageOf', () => {
+  assert.equal(averageOf([2, 4, 6]), 4)
+  assert.throws(() => averageOf([]), RangeError)
+})`
+    case 'load-number':
+      return `test('loadNumber', async () => {
+  const source = { async read() { return '42' } }
+  const value = await loadNumber(source, 'x')
+  assert.equal(typeof value, 'number')
+  assert.equal(value, 42)
+})`
+    case 'append-item':
+      return `test('appendItem', () => {
+  const input = [1, 2]
+  const out = appendItem(input, 3)
+  assert.deepEqual(out, [1, 2, 3])
+  assert.deepEqual(input, [1, 2], 'the argument must not be mutated')
+})`
+    case 'parse-count':
+      return `test('parseCount', () => {
+  const value = parseCount('17')
+  assert.equal(typeof value, 'number')
+  assert.equal(value, 17)
+})`
+    case 'clamp-unit':
+      return `test('clampUnit', () => {
+  assert.equal(clampUnit(-4), 0)
+  assert.equal(clampUnit(0.25), 0.25)
+  assert.equal(clampUnit(9), 1)
+})`
+    case 'slugify':
+      return `test('slugify', () => {
+  assert.equal(slugify('Hello World!'), 'hello-world')
+  assert.equal(slugify('  A  B  '), 'a-b')
+})`
+    case 'tail-of':
+      return `test('tailOf', () => {
+  assert.deepEqual(tailOf([1, 2, 3, 4, 5], 2), [4, 5])
+  assert.deepEqual(tailOf([1], 5), [1])
+})`
+    case 'median':
+      return `test('medianOf', () => {
+  assert.equal(medianOf([10, 2, 33]), 10)
+  assert.equal(medianOf([100, 9, 20]), 20)
+})`
+    case 'format-money':
+      return `test('formatMoney', () => {
+  assert.equal(formatMoney(1234), '$12.34')
+  assert.equal(formatMoney(5), '$0.05')
+})`
+    case 'chunk':
+      return `test('chunkOf', () => {
+  assert.deepEqual(chunkOf([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]])
+})`
+    case 'unique':
+      return `test('uniqueOf', () => {
+  assert.deepEqual(uniqueOf([1, 2, 1, 3, 2]), [1, 2, 3])
+})`
+    case 'group-count':
+      return `test('groupCount', () => {
+  assert.deepEqual(groupCount(['a', 'b', 'a']), { a: 2, b: 1 })
+})`
+    default:
+      throw new Error(`no assertions for ${module.file}`)
+  }
+}
+
+export function buildMultiBug(variant: 'a' | 'b'): MultiBugBuild {
+  const brokenFiles = VARIANTS[variant] ?? []
   const files: Record<string, string> = { 'package.json': PKG }
   const repaired: Record<string, string> = { 'package.json': PKG }
   const indexLines: string[] = []
-  const repairedIndex: string[] = []
 
-  for (let id = 0; id < 40; id += 1) {
-    const name = `mod${String(id).padStart(2, '0')}`
-    const spec = specFor(id)
-    const fn =
-      spec.kind === 'A' ? 'scale' : spec.kind === 'B' ? 'stretch' : spec.kind === 'C' ? 'clampTo' : 'tail'
-    const isBroken = broken.includes(id)
-
-    files[`lib/${name}.js`] = moduleSource(id, isBroken)
-    repaired[`lib/${name}.js`] = moduleSource(id, false)
-    indexLines.push(`export { SPEC as ${name}_SPEC, ${fn} as ${name}_F } from './${name}.js'`)
-    repairedIndex.push(`export { SPEC as ${name}_SPEC, ${fn} as ${name}_F } from './${name}.js'`)
+  for (const module of MODULES) {
+    const exported = exportedName(module)
+    files[`lib/${module.file}.js`] = sourceOf(module, brokenFiles.includes(module.file))
+    repaired[`lib/${module.file}.js`] = sourceOf(module, false)
+    indexLines.push(`export { ${exported} } from './${module.file}.js'`)
   }
 
   files['lib/index.js'] = `${indexLines.join('\n')}\n`
-  repaired['lib/index.js'] = `${repairedIndex.join('\n')}\n`
+  repaired['lib/index.js'] = `${indexLines.join('\n')}\n`
 
+  // Three groups so a failure names a group of four or five, not one module.
+  const groups = [MODULES.slice(0, 5), MODULES.slice(5, 10), MODULES.slice(10)]
   const protectedFiles: string[] = []
-  for (const family of ['A', 'B', 'C', 'D'] as const) {
-    const file = `test/family-${family.toLowerCase()}.test.js`
-    const source = testSource(family)
+  for (const [index, group] of groups.entries()) {
+    const file = `test/group-${String.fromCharCode(97 + index)}.test.js`
+    const source = testSource(group)
     files[file] = source
     repaired[file] = source
     protectedFiles.push(file)
   }
 
-  return { files, repaired, broken: [...broken], protectedFiles }
+  return { files, repaired, broken: brokenFiles, protectedFiles }
 }
