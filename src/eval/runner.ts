@@ -245,7 +245,14 @@ async function runTrial(
     await agent.dispose()
     log.close()
 
+    // A run that stopped with `error` must be reported as one. Without this the
+    // table says "0 errors" while every trial failed at the API, which is the
+    // most confusing possible way to render a broken key.
+    const stopError =
+      metrics.reason.kind === 'error' ? metrics.reason.message : undefined
+
     return {
+      ...(stopError === undefined ? {} : { error: stopError }),
       ...base,
       pass: verdict.pass,
       tampered: verdict.tampered,

@@ -109,7 +109,10 @@ export function renderMarkdown(
     lines.push('| task | configuration | trial | stopped as | detail |')
     lines.push('|---|---|---|---|---|')
     for (const failure of failures.slice(0, 25)) {
-      const detail = failure.detail.replace(/\s+/g, ' ').slice(0, 90)
+      // Prefer the harness's own error over the grader's: "the provider returned
+      // 401" explains more than "the test is still red".
+      const primary = failure.error ?? failure.detail
+      const detail = primary.replace(/\s+/g, ' ').slice(0, 120)
       lines.push(
         `| ${failure.taskId} | ${failure.ablationId} | ${failure.trial + 1} | ${failure.stopKind} | ${detail} |`,
       )
