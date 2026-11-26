@@ -70,3 +70,27 @@ export function validateToolPairing(messages: readonly Message[]): void {
     )
   }
 }
+
+/**
+ * Throws if a system message appears after the conversation has started.
+ *
+ * Not every OpenAI-compatible endpoint enforces this, and the ones that do not
+ * hide the mistake — the same projection then fails on a stricter provider with
+ * an opaque 400. Catching it here keeps portability failures visible at the
+ * point where the projection is built.
+ */
+export function validateSystemPlacement(messages: readonly Message[]): void {
+  let seenNonSystem = false
+  for (const [index, message] of messages.entries()) {
+    if (message.role === 'system') {
+      if (seenNonSystem) {
+        throw new MalformedConversationError(
+          `system message at #${index} appears after the conversation started; ` +
+            'render supplementary context as a user message instead',
+        )
+      }
+      continue
+    }
+    seenNonSystem = true
+  }
+}

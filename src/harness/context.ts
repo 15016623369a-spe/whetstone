@@ -16,7 +16,7 @@ import { deriveConversation } from '../core/derive.ts'
 import type { SessionEvent } from '../core/events.ts'
 import { estimateTokens } from '../core/tokens.ts'
 import type { Message } from '../core/types.ts'
-import { validateToolPairing } from '../core/validate.ts'
+import { validateSystemPlacement, validateToolPairing } from '../core/validate.ts'
 import type { ToolSchema } from '../harness/tools.ts'
 
 export type ContextMode = 'flat' | 'budgeted'
@@ -135,6 +135,7 @@ export function assembleContext(input: AssembleInput): AssembledContext {
 
   // Fail loudly here rather than letting the provider answer with a 400 that
   // looks like a model problem.
+  validateSystemPlacement(projected)
   validateToolPairing(projected)
 
   const toolNames = input.tools.map((tool) => tool.name)

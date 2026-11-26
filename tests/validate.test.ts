@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { Message } from '../src/core/types.ts'
-import { MalformedConversationError, validateToolPairing } from '../src/core/validate.ts'
+import {
+  MalformedConversationError,
+  validateSystemPlacement,
+  validateToolPairing,
+} from '../src/core/validate.ts'
 import { assembleContext } from '../src/harness/context.ts'
 import type { SessionEvent } from '../src/core/events.ts'
 
@@ -39,6 +43,26 @@ test('a call left open while the next turn starts is rejected', () => {
     () => validateToolPairing([call('c1'), user('interrupting')]),
     MalformedConversationError,
   )
+})
+
+test('a system message mid-conversation is rejected', () => {
+  assert.throws(
+    () =>
+      validateSystemPlacement([
+        { role: 'system', blocks: [{ type: 'text', text: 'SYS' }] },
+        user('go'),
+        { role: 'system', blocks: [{ type: 'text', text: '[compacted context]' }] },
+      ]),
+    MalformedConversationError,
+  )
+})
+
+test('leading system messages are fine', () => {
+  validateSystemPlacement([
+    { role: 'system', blocks: [{ type: 'text', text: 'DROPPED-NOTICE' }] },
+    { role: 'system', blocks: [{ type: 'text', text: 'SYS' }] },
+    user('go'),
+  ])
 })
 
 test('parallel tool calls may be answered in any order', () => {
@@ -103,7 +127,9 @@ test('a hard budget trim never strands a tool result from its call', () => {
       mode: 'budgeted',
       budgetTokens,
     })
-    // Validates the exact invariant that produced `http 400` in production.
+    // Validates both invariants that produced `http 400` in production: an
+    // orphaned tool result, and a system message placed after the turn began.
+    validateSystemPlacement(assembled.messages)
     validateToolPairing(assembled.messages)
 
     const assistantCalls = assembled.messages.filter(

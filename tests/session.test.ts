@@ -138,13 +138,20 @@ test('compaction hides the covered range and inserts a summary in its place', ()
   const { messages } = deriveConversation([...withMark])
 
   assert.equal(messages.length, 4, `unexpected projection: ${JSON.stringify(messages)}`)
-  // The covered turn became a single system marker at its original position.
-  assert.equal(messages[1]?.role, 'system')
+  // The covered turn became a single user-role summary at its original position.
+  // User, not system: a mid-conversation system message is rejected by some
+  // OpenAI-compatible providers (Zhipu answers with http 400).
+  assert.equal(messages[1]?.role, 'user')
   assert.match(textOf(messages[1]!), /compacted context #1-#2/)
   assert.match(textOf(messages[1]!), /the agent read step one/)
   // The covered user/assistant messages are gone; the later turn is intact.
+  // The summary now travels as a user message, so exclude it when checking that
+  // the covered turn's own user message is gone.
   assert.deepEqual(
-    messages.filter((m) => m.role === 'user').map((m) => textOf(m)),
+    messages
+      .filter((m) => m.role === 'user')
+      .map((m) => textOf(m))
+      .filter((text) => !text.startsWith('[compacted context')),
     ['step two'],
   )
   assert.deepEqual(

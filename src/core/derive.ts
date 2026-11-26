@@ -28,8 +28,13 @@ export interface DerivedConversation {
 const COMPACTED_PREFIX = '[compacted context'
 
 function compactionMessage(mark: CompactionMarkEvent): Message {
+  // A `user` message, not `system`. Providers disagree about whether a system
+  // message may appear after the conversation has started: DeepSeek tolerates
+  // it, Zhipu rejects the whole request with `http 400`. A rolling summary is
+  // supplementary information rather than an instruction, so `user` is both
+  // more portable and more accurate.
   return {
-    role: 'system',
+    role: 'user',
     blocks: [
       {
         type: 'text',
