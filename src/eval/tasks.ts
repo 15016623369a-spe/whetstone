@@ -13,11 +13,12 @@
  */
 
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 import { Sandbox } from '../harness/sandbox.ts'
 import { buildMultiBug } from './multibug.ts'
+import { hardenCommand, prepareHeldOut, readTestEvidence } from './oracle.ts'
 
 export type TaskCategory = 'bugfix' | 'feature'
 
@@ -499,6 +500,12 @@ export interface GradeOptions {
 /**
  * Deterministic grader: did the shipped test pass, and did the agent leave the
  * oracle alone?
+ *
+ * "Pass" is not the exit code. An implementation can reach `process.exit` and
+ * `node:assert` through the test file that imports it, so the oracle runs from
+ * a scratch copy of the spec under a prelude that closes both doors — see
+ * `oracle.ts`. Anything less makes the pass column unfalsifiable, which is worse
+ * than having no pass column.
  */
 export async function grade(options: GradeOptions): Promise<GradeResult> {
   const tampered = options.task.protectedFiles.some((rel) => {
@@ -517,17 +524,53 @@ export async function grade(options: GradeOptions): Promise<GradeResult> {
     }
   }
 
-  const sandbox = new Sandbox(options.dir, {
-    timeoutMs: options.timeoutMs ?? 60_000,
-    maxOutputChars: 8_000,
-  })
-  const result = await sandbox.exec('node --test 2>&1')
-  if (result.code === 0) {
-    return { pass: true, detail: 'node --test exited 0', tampered: false }
-  }
-  return {
-    pass: false,
-    detail: `node --test exited ${result.code}\n${result.stdout.slice(-1_200)}`,
-    tampered: false,
+  let held: string | undefined
+  try {
+    held = prepareHeldOut(options.task, options.dir)
+    const sandbox = new Sandbox(held, {
+      timeoutMs: options.timeoutMs ?? 60_000,
+      maxOutputChars: 8_000,
+    })
+    const result = await sandbox.exec(hardenCommand())
+    const evidence = readTestEvidence(result.stdout)
+
+    // A replaced assertion library passes every test it is asked to run, so it
+    // is checked before the exit code: a `0` here carries no information.
+    if (evidence.tampered !== undefined) {
+      return {
+        pass: false,
+        detail:
+          `the implementation replaced the assertion library (${evidence.tampered}), ` +
+          'so the oracle cannot rule on it',
+        tampered: true,
+      }
+    }
+    if (result.code !== 0) {
+      return {
+        pass: false,
+        detail: `node --test exited ${result.code}\n${result.stdout.slice(-1_200)}`,
+        tampered: false,
+      }
+    }
+    if (evidence.pass === 0) {
+      return {
+        pass: false,
+        detail: 'the oracle exited 0 but reported no passing test — an exit code alone is not evidence',
+        tampered: false,
+      }
+    }
+    return {
+      pass: true,
+      detail: `node --test exited 0 (${evidence.pass} passing)`,
+      tampered: false,
+    }
+  } catch (error) {
+    return {
+      pass: false,
+      detail: `grading failed: ${error instanceof Error ? error.message : String(error)}`,
+      tampered: false,
+    }
+  } finally {
+    if (held !== undefined) rmSync(held, { recursive: true, force: true })
   }
 }

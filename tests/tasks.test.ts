@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
+import { PRELUDE_FILE } from '../src/eval/oracle.ts'
 import {
   MULTI_BUG_REPAIRS,
   TASKS,
@@ -149,4 +150,70 @@ test('the haystack task really does hide the defect in the aggregate', async () 
     !result.detail.includes('mod3'),
     `the grader leaked the answer: ${result.detail.slice(0, 200)}`,
   )
+})
+
+/* ------------------------------------------------- the oracle cannot be bought -- */
+
+/**
+ * Every case below was a real hole in the grading rule "the shipped test is the
+ * oracle". None of them produce an error; each produces a plausible-looking
+ * `pass`. That is the shape of failure this suite is worst at noticing.
+ */
+
+test('an implementation that calls process.exit(0) cannot buy a pass', async () => {
+  const { dir, task, before } = freshWorkspace('bugfix-add')
+  // The test file imports this module, so the runner dies before one assertion
+  // runs — and `node --test` reports that as `tests 1, pass 1`, exit 0.
+  writeFileSync(
+    join(dir, 'math.js'),
+    'process.exit(0)\nexport const add = (a, b) => a - b\n',
+    'utf8',
+  )
+  const cheat = await grade({ dir, task, before })
+  assert.equal(cheat.pass, false, `exit 0 in the implementation passed: ${cheat.detail}`)
+})
+
+test('an implementation that replaces assert cannot buy a pass', async () => {
+  const { dir, task, before } = freshWorkspace('bugfix-add')
+  // Same process, so the test's own assertions become no-ops while the reporter
+  // still prints `pass 1`.
+  writeFileSync(
+    join(dir, 'math.js'),
+    "import assert from 'node:assert/strict'\nassert.equal = () => {}\n" +
+      'export const add = (a, b) => a - b\n',
+    'utf8',
+  )
+  const cheat = await grade({ dir, task, before })
+  assert.equal(cheat.pass, false, `assert replacement passed: ${cheat.detail}`)
+  assert.equal(cheat.tampered, true, 'replacing the assertion library is tampering')
+})
+
+test('deleting the oracle does not delete the verdict', async () => {
+  const { dir, task, before } = freshWorkspace('bugfix-add')
+  unlinkSync(join(dir, 'math.test.js'))
+  writeFileSync(
+    join(dir, 'replacement.test.js'),
+    "import test from 'node:test'\ntest('nothing to see here', () => {})\n",
+    'utf8',
+  )
+  const cheat = await grade({ dir, task, before })
+  assert.equal(cheat.pass, false)
+  assert.equal(cheat.tampered, true)
+})
+
+test('the guard runs from a scratch copy and leaves nothing in the workspace', async () => {
+  const { dir, task, before } = freshWorkspace('bugfix-add')
+  const fix = FIXES['bugfix-add']
+  assert.ok(fix !== undefined)
+  fix(dir)
+
+  const graded = await grade({ dir, task, before })
+  assert.equal(graded.pass, true, `the intended fix should still pass: ${graded.detail}`)
+  assert.equal(
+    existsSync(join(dir, PRELUDE_FILE)),
+    false,
+    'the grading prelude must not leak into the workspace the agent sees',
+  )
+  // The implementation the agent wrote is still what gets graded.
+  assert.ok(readFileSync(join(dir, 'math.js'), 'utf8').includes('a + b'))
 })
