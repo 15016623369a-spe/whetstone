@@ -274,5 +274,97 @@
     "subagents": 0,
     "errors": 0,
     "exhausted": 3
+  },
+  {
+    "ablationId": "compact-tight",
+    "label": "+ compaction, 2.5k trim",
+    "hypothesis": "If aggressive trimming is what breaks the hardest task, compaction with a 2.5k trim fails where compaction with 12k passes.",
+    "byTier": {
+      "1": {
+        "tasks": 8,
+        "eligible": 8,
+        "runs": 24,
+        "passes": 24,
+        "passHatK": 1
+      },
+      "2": {
+        "tasks": 2,
+        "eligible": 2,
+        "runs": 6,
+        "passes": 6,
+        "passHatK": 1
+      },
+      "3": {
+        "tasks": 1,
+        "eligible": 1,
+        "runs": 3,
+        "passes": 0,
+        "passHatK": 0
+      }
+    },
+    "runs": 33,
+    "validRuns": 33,
+    "errorRuns": 0,
+    "passes": 30,
+    "passRate": 0.9090909090909091,
+    "passHatK": 0.9090909090909091,
+    "coverage": 1,
+    "meanSteps": 11.272727272727273,
+    "meanToolCalls": 13.363636363636363,
+    "meanInputTokens": 25734.484848484848,
+    "meanOutputTokens": 1224.6666666666667,
+    "meanPeakContextTokens": 1803.909090909091,
+    "meanDurationMs": 14148.151515151516,
+    "compactions": 53,
+    "contextTrims": 163,
+    "subagents": 0,
+    "errors": 0,
+    "exhausted": 3
+  },
+  {
+    "ablationId": "full-loose",
+    "label": "all combined, 12k trim",
+    "hypothesis": "If the trim rather than the lazy schemas is what breaks \"all combined\", relaxing it to 12k restores the task.",
+    "byTier": {
+      "1": {
+        "tasks": 8,
+        "eligible": 8,
+        "runs": 24,
+        "passes": 24,
+        "passHatK": 1
+      },
+      "2": {
+        "tasks": 2,
+        "eligible": 2,
+        "runs": 6,
+        "passes": 6,
+        "passHatK": 1
+      },
+      "3": {
+        "tasks": 1,
+        "eligible": 1,
+        "runs": 3,
+        "passes": 3,
+        "passHatK": 1
+      }
+    },
+    "runs": 33,
+    "validRuns": 33,
+    "errorRuns": 0,
+    "passes": 33,
+    "passRate": 1,
+    "passHatK": 1,
+    "coverage": 1,
+    "meanSteps": 11.606060606060606,
+    "meanToolCalls": 13.333333333333334,
+    "meanInputTokens": 27198.454545454544,
+    "meanOutputTokens": 1396.6363636363637,
+    "meanPeakContextTokens": 2343.787878787879,
+    "meanDurationMs": 14566.69696969697,
+    "compactions": 64,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 0,
+    "exhausted": 1
   }
 ]

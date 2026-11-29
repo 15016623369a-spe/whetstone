@@ -105,6 +105,43 @@ export const ABLATIONS: Ablation[] = [
       compaction: THRESHOLD,
     },
   },
+
+  // The next two exist because `full` versus `compact` changed two things at
+  // once, and the difference was attributed to the wrong one.
+  //
+  // `compact` runs with a 12,000-token trim budget and never trims at all
+  // (`contextTrims = 0`), so it is really "compaction, no trimming". `full` uses
+  // 2,500 and trims heavily. Comparing them while calling the result an effect
+  // of lazy schemas assumes the trim did nothing, and nothing tested that
+  // assumption. Each arm below moves only the trim.
+  {
+    id: 'compact-tight',
+    label: '+ compaction, 2.5k trim',
+    hypothesis:
+      'If aggressive trimming is what breaks the hardest task, compaction with a 2.5k trim fails where compaction with 12k passes.',
+    compactor: 'extractive',
+    context: 'default',
+    overrides: {
+      toolSchemaMode: 'eager',
+      contextMode: 'budgeted',
+      contextBudgetTokens: 2_500,
+      compaction: THRESHOLD,
+    },
+  },
+  {
+    id: 'full-loose',
+    label: 'all combined, 12k trim',
+    hypothesis:
+      'If the trim rather than the lazy schemas is what breaks "all combined", relaxing it to 12k restores the task.',
+    compactor: 'extractive',
+    context: 'default',
+    overrides: {
+      toolSchemaMode: 'lazy',
+      contextMode: 'budgeted',
+      contextBudgetTokens: 12_000,
+      compaction: THRESHOLD,
+    },
+  },
 ]
 
 export interface TrialOutcome {
@@ -143,6 +180,17 @@ export interface RunMatrixOptions {
   providerFactory: (context: { task: TaskSpec; ablation: Ablation; trial: number }) => LlmProvider
   model: string
   onProgress?: (message: string) => void
+  /**
+   * Override the per-tier step allowance (24 for T1/T2, 45 for T3).
+   *
+   * The default was chosen by feel. A run that stops at exactly the allowance is
+   * not measuring whether the harness can do the task, it is measuring where the
+   * budget line was drawn — so the line has to be movable and the result has to
+   * say where it was.
+   */
+  maxStepsPerTurn?: number
+  /** Override the per-tier tool-call allowance (80 for T1/T2, 160 for T3). */
+  toolCalls?: number
 }
 
 export async function runMatrix(options: RunMatrixOptions): Promise<TrialOutcome[]> {
@@ -245,10 +293,10 @@ async function runTrial(
         // budget that cuts it short would look like a harness failure.
         budget: {
           ...DEFAULT_BUDGET,
-          toolCalls: task.tier === 3 ? 160 : 80,
+          toolCalls: options.toolCalls ?? (task.tier === 3 ? 160 : 80),
           inputTokens: task.tier === 3 ? 2_000_000 : 600_000,
         },
-        maxStepsPerTurn: task.tier === 3 ? 45 : 24,
+        maxStepsPerTurn: options.maxStepsPerTurn ?? (task.tier === 3 ? 45 : 24),
         enableSubagent: ablation.subagent === true,
       },
     })

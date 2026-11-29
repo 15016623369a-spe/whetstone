@@ -142,6 +142,19 @@ async function commandEval(flags: Flags): Promise<number> {
   const modelSlug = model.replace(/[^a-zA-Z0-9.-]/g, '_')
   const outDir = resolve(flagString(flags, 'out') ?? join(DATA_ROOT, 'results', modelSlug))
 
+  const maxStepsRaw = flagString(flags, 'max-steps')
+  const maxSteps = maxStepsRaw === undefined ? undefined : Number(maxStepsRaw)
+  if (maxSteps !== undefined && (!Number.isInteger(maxSteps) || maxSteps <= 0)) {
+    log(`--max-steps must be a positive integer, got '${maxStepsRaw}'`)
+    return 1
+  }
+  const toolCallsRaw = flagString(flags, 'max-tool-calls')
+  const maxToolCalls = toolCallsRaw === undefined ? undefined : Number(toolCallsRaw)
+  if (maxToolCalls !== undefined && (!Number.isInteger(maxToolCalls) || maxToolCalls <= 0)) {
+    log(`--max-tool-calls must be a positive integer, got '${toolCallsRaw}'`)
+    return 1
+  }
+
   const includeHard = flags.flags.has('all-tasks')
   const tasks =
     taskFilter === undefined
@@ -189,6 +202,12 @@ async function commandEval(flags: Flags): Promise<number> {
   log(`whetstone eval — ${tasks.length} tasks × ${ablations.length} configs × ${trials} trials`)
   log(`harness ${harnessVersion ?? '?'}@${commit ?? '?'}`)
   log(`model: ${modelName}`)
+  if (maxSteps !== undefined || maxToolCalls !== undefined) {
+    log(
+      `budget override: max-steps=${maxSteps ?? 'tier default'} ` +
+        `max-tool-calls=${maxToolCalls ?? 'tier default'}`,
+    )
+  }
   log(`out:   ${outDir}`)
   log('')
 
@@ -200,6 +219,8 @@ async function commandEval(flags: Flags): Promise<number> {
     workRoot: join(DATA_ROOT, 'work'),
     sessionRoot: join(DATA_ROOT, 'sessions'),
     model: modelName,
+    ...(maxSteps === undefined ? {} : { maxStepsPerTurn: maxSteps }),
+    ...(maxToolCalls === undefined ? {} : { toolCalls: maxToolCalls }),
     providerFactory: () =>
       scripted
         ? new ScriptedProvider([{ kind: 'text', text: '(scripted)' }])
@@ -237,6 +258,7 @@ async function commandEval(flags: Flags): Promise<number> {
     generatedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
     harnessVersion,
     commit,
+    ...(maxSteps === undefined ? {} : { maxSteps }),
   }
 
   writeFileSync(trialsPath, `${JSON.stringify(recorded, null, 2)}\n`, 'utf8')

@@ -1,7 +1,7 @@
 {
   "trials": 3,
-  "runs": 198,
-  "usable": 198,
+  "runs": 264,
+  "usable": 264,
   "errors": 0,
   "success": [
     {
@@ -66,6 +66,28 @@
       "wilsonLo": 0.7642739420848934,
       "wilsonHi": 0.9685960587203024,
       "passHatK": 0.9090909090909091,
+      "coverage": 1,
+      "validRuns": 33,
+      "errorRuns": 0
+    },
+    {
+      "config": "compact-tight",
+      "label": "+ compaction, 2.5k trim",
+      "passRate": 0.9090909090909091,
+      "wilsonLo": 0.7642739420848934,
+      "wilsonHi": 0.9685960587203024,
+      "passHatK": 0.9090909090909091,
+      "coverage": 1,
+      "validRuns": 33,
+      "errorRuns": 0
+    },
+    {
+      "config": "full-loose",
+      "label": "all combined, 12k trim",
+      "passRate": 1,
+      "wilsonLo": 0.8957300009841286,
+      "wilsonHi": 0.9999999999999999,
+      "passHatK": 1,
       "coverage": 1,
       "validRuns": 33,
       "errorRuns": 0
@@ -156,6 +178,40 @@
         "hi": -2630.9484848484867
       },
       "mde": 58767.8679034793
+    },
+    {
+      "config": "compact-tight",
+      "label": "+ compaction, 2.5k trim",
+      "n": 33,
+      "mcnemar": {
+        "b": 0,
+        "c": 1,
+        "p": 1,
+        "test": "exact"
+      },
+      "tokenDifference": {
+        "mean": -32133.272727272728,
+        "lo": -77273.55681818182,
+        "hi": -1280.0545454545454
+      },
+      "mde": 56992.00526779161
+    },
+    {
+      "config": "full-loose",
+      "label": "all combined, 12k trim",
+      "n": 33,
+      "mcnemar": {
+        "b": 2,
+        "c": 0,
+        "p": 0.5,
+        "test": "exact"
+      },
+      "tokenDifference": {
+        "mean": -30669.303030303032,
+        "lo": -80723.91969696971,
+        "hi": 3627.406818181817
+      },
+      "mde": 63213.488200114654
     }
   ],
   "factors": [
@@ -200,6 +256,20 @@
       "meanTokens": 23453.272727272728,
       "meanSteps": 11.696969696969697,
       "tokensPerStep": 2005.0725388601036
+    },
+    {
+      "id": "compact-tight",
+      "label": "+ compaction, 2.5k trim",
+      "meanTokens": 25734.484848484848,
+      "meanSteps": 11.272727272727273,
+      "tokensPerStep": 2282.8978494623652
+    },
+    {
+      "id": "full-loose",
+      "label": "all combined, 12k trim",
+      "meanTokens": 27198.454545454544,
+      "meanSteps": 11.606060606060606,
+      "tokensPerStep": 2343.4699738903396
     }
   ],
   "composition": {
