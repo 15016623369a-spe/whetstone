@@ -67,14 +67,26 @@ export function deriveConversation(
 
     const head = markAtHead.get(event.seq)
     if (head !== undefined) {
-      messages.push(compactionMessage(head))
       const end = head.covers[1]
+      // Setup is never hidden by a mark.
+      //
+      // `ensureSystemPrompt` writes the prompt once and returns the existing
+      // event on every later call, so a covered `system/message` would leave the
+      // agent working without instructions for the remainder of the session —
+      // and silently, because the projection still validates: a *missing* system
+      // message breaks no rule, only a misplaced one does.
+      //
+      // `Compactor` is a pluggable seam, so the invariant is enforced here
+      // rather than trusted from every planner implementation.
+      appendSystem(event, messages)
       i += 1
       while (i < events.length) {
         const next = events[i]
         if (next === undefined || next.seq > end) break
+        appendSystem(next, messages)
         i += 1
       }
+      messages.push(compactionMessage(head))
       continue
     }
 
@@ -86,9 +98,7 @@ export function deriveConversation(
 
     switch (event.type) {
       case 'system/message':
-        if (event.text.length > 0) {
-          messages.push({ role: 'system', blocks: [{ type: 'text', text: event.text }] })
-        }
+        appendSystem(event, messages)
         break
 
       case 'turn/start':
@@ -133,6 +143,13 @@ export function deriveConversation(
 /** Backwards-compatible shim for callers that only need messages. */
 export function deriveMessages(events: readonly SessionEvent[]): Message[] {
   return deriveConversation(events).messages
+}
+
+/** Append a system message, if this event is one and it carries any text. */
+function appendSystem(event: SessionEvent, out: Message[]): void {
+  if (event.type !== 'system/message') return
+  if (event.text.length === 0) return
+  out.push({ role: 'system', blocks: [{ type: 'text', text: event.text }] })
 }
 
 function systemOf(messages: readonly Message[]): string {
