@@ -1,0 +1,119 @@
+{
+  "trials": 3,
+  "runs": 3,
+  "usable": 3,
+  "errors": 0,
+  "success": [
+    {
+      "config": "baseline",
+      "label": "baseline",
+      "passRate": 0,
+      "wilsonLo": 0,
+      "wilsonHi": 1,
+      "passHatK": 0,
+      "coverage": 0,
+      "validRuns": 0,
+      "errorRuns": 0
+    },
+    {
+      "config": "budget",
+      "label": "+ context budget",
+      "passRate": 0,
+      "wilsonLo": 0,
+      "wilsonHi": 1,
+      "passHatK": 0,
+      "coverage": 0,
+      "validRuns": 0,
+      "errorRuns": 0
+    },
+    {
+      "config": "subagent",
+      "label": "+ subagent tool",
+      "passRate": 0,
+      "wilsonLo": 0,
+      "wilsonHi": 1,
+      "passHatK": 0,
+      "coverage": 0,
+      "validRuns": 0,
+      "errorRuns": 0
+    },
+    {
+      "config": "lazy",
+      "label": "+ lazy schemas",
+      "passRate": 0,
+      "wilsonLo": 0,
+      "wilsonHi": 1,
+      "passHatK": 0,
+      "coverage": 0,
+      "validRuns": 0,
+      "errorRuns": 0
+    },
+    {
+      "config": "compact",
+      "label": "+ compaction",
+      "passRate": 0,
+      "wilsonLo": 0,
+      "wilsonHi": 1,
+      "passHatK": 0,
+      "coverage": 0,
+      "validRuns": 0,
+      "errorRuns": 0
+    },
+    {
+      "config": "full",
+      "label": "all combined",
+      "passRate": 0,
+      "wilsonLo": 0,
+      "wilsonHi": 0.5614970356393196,
+      "passHatK": 0,
+      "coverage": 1,
+      "validRuns": 3,
+      "errorRuns": 0
+    }
+  ],
+  "pairedVsBaseline": [],
+  "factors": [
+    {
+      "id": "baseline",
+      "label": "baseline",
+      "meanTokens": 0,
+      "meanSteps": 0,
+      "tokensPerStep": null
+    },
+    {
+      "id": "budget",
+      "label": "+ context budget",
+      "meanTokens": 0,
+      "meanSteps": 0,
+      "tokensPerStep": null
+    },
+    {
+      "id": "subagent",
+      "label": "+ subagent tool",
+      "meanTokens": 0,
+      "meanSteps": 0,
+      "tokensPerStep": null
+    },
+    {
+      "id": "lazy",
+      "label": "+ lazy schemas",
+      "meanTokens": 0,
+      "meanSteps": 0,
+      "tokensPerStep": null
+    },
+    {
+      "id": "compact",
+      "label": "+ compaction",
+      "meanTokens": 0,
+      "meanSteps": 0,
+      "tokensPerStep": null
+    },
+    {
+      "id": "full",
+      "label": "all combined",
+      "meanTokens": 198145,
+      "meanSteps": 90,
+      "tokensPerStep": 2201.6111111111113
+    }
+  ]
+}

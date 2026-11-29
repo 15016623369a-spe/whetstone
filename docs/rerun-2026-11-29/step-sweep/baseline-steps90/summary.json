@@ -1,0 +1,278 @@
+[
+  {
+    "ablationId": "baseline",
+    "label": "baseline",
+    "hypothesis": "No harness help: a compactor that never compacts, a context engine that never trims.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 1,
+        "eligible": 1,
+        "runs": 3,
+        "passes": 1,
+        "passHatK": 0
+      }
+    },
+    "runs": 3,
+    "validRuns": 3,
+    "errorRuns": 0,
+    "passes": 1,
+    "passRate": 0.3333333333333333,
+    "passHatK": 0,
+    "coverage": 1,
+    "meanSteps": 64.66666666666667,
+    "meanToolCalls": 69,
+    "meanInputTokens": 1420229.6666666667,
+    "meanOutputTokens": 18903,
+    "meanPeakContextTokens": 22353,
+    "meanDurationMs": 132316.66666666666,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 0,
+    "exhausted": 2
+  },
+  {
+    "ablationId": "budget",
+    "label": "+ context budget",
+    "hypothesis": "Trimming the oldest tail keeps the request small enough to stay coherent.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      }
+    },
+    "runs": 0,
+    "validRuns": 0,
+    "errorRuns": 0,
+    "passes": 0,
+    "passRate": 0,
+    "passHatK": 0,
+    "coverage": 0,
+    "meanSteps": 0,
+    "meanToolCalls": 0,
+    "meanInputTokens": 0,
+    "meanOutputTokens": 0,
+    "meanPeakContextTokens": 0,
+    "meanDurationMs": 0,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 0,
+    "exhausted": 0
+  },
+  {
+    "ablationId": "subagent",
+    "label": "+ subagent tool",
+    "hypothesis": "A delegation tool pays for itself when exploration dominates — and costs schema tokens when it does not.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      }
+    },
+    "runs": 0,
+    "validRuns": 0,
+    "errorRuns": 0,
+    "passes": 0,
+    "passRate": 0,
+    "passHatK": 0,
+    "coverage": 0,
+    "meanSteps": 0,
+    "meanToolCalls": 0,
+    "meanInputTokens": 0,
+    "meanOutputTokens": 0,
+    "meanPeakContextTokens": 0,
+    "meanDurationMs": 0,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 0,
+    "exhausted": 0
+  },
+  {
+    "ablationId": "lazy",
+    "label": "+ lazy schemas",
+    "hypothesis": "Injecting tool schemas on demand cuts prompt cost without hurting success.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      }
+    },
+    "runs": 0,
+    "validRuns": 0,
+    "errorRuns": 0,
+    "passes": 0,
+    "passRate": 0,
+    "passHatK": 0,
+    "coverage": 0,
+    "meanSteps": 0,
+    "meanToolCalls": 0,
+    "meanInputTokens": 0,
+    "meanOutputTokens": 0,
+    "meanPeakContextTokens": 0,
+    "meanDurationMs": 0,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 0,
+    "exhausted": 0
+  },
+  {
+    "ablationId": "compact",
+    "label": "+ compaction",
+    "hypothesis": "Hiding completed steps behind a factual summary keeps long runs on track.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      }
+    },
+    "runs": 0,
+    "validRuns": 0,
+    "errorRuns": 0,
+    "passes": 0,
+    "passRate": 0,
+    "passHatK": 0,
+    "coverage": 0,
+    "meanSteps": 0,
+    "meanToolCalls": 0,
+    "meanInputTokens": 0,
+    "meanOutputTokens": 0,
+    "meanPeakContextTokens": 0,
+    "meanDurationMs": 0,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 0,
+    "exhausted": 0
+  },
+  {
+    "ablationId": "full",
+    "label": "all combined",
+    "hypothesis": "The pieces are complementary rather than redundant.",
+    "byTier": {
+      "1": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "2": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      },
+      "3": {
+        "tasks": 0,
+        "eligible": 0,
+        "runs": 0,
+        "passes": 0,
+        "passHatK": 0
+      }
+    },
+    "runs": 0,
+    "validRuns": 0,
+    "errorRuns": 0,
+    "passes": 0,
+    "passRate": 0,
+    "passHatK": 0,
+    "coverage": 0,
+    "meanSteps": 0,
+    "meanToolCalls": 0,
+    "meanInputTokens": 0,
+    "meanOutputTokens": 0,
+    "meanPeakContextTokens": 0,
+    "meanDurationMs": 0,
+    "compactions": 0,
+    "contextTrims": 0,
+    "subagents": 0,
+    "errors": 0,
+    "exhausted": 0
+  }
+]
