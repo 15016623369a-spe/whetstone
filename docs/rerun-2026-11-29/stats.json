@@ -1,0 +1,216 @@
+{
+  "trials": 3,
+  "runs": 198,
+  "usable": 198,
+  "errors": 0,
+  "success": [
+    {
+      "config": "baseline",
+      "label": "baseline",
+      "passRate": 0.9393939393939394,
+      "wilsonLo": 0.8039375504673153,
+      "wilsonHi": 0.9832191170641916,
+      "passHatK": 0.9090909090909091,
+      "coverage": 1,
+      "validRuns": 33,
+      "errorRuns": 0
+    },
+    {
+      "config": "budget",
+      "label": "+ context budget",
+      "passRate": 0.9090909090909091,
+      "wilsonLo": 0.7642739420848934,
+      "wilsonHi": 0.9685960587203024,
+      "passHatK": 0.9090909090909091,
+      "coverage": 1,
+      "validRuns": 33,
+      "errorRuns": 0
+    },
+    {
+      "config": "subagent",
+      "label": "+ subagent tool",
+      "passRate": 1,
+      "wilsonLo": 0.8957300009841286,
+      "wilsonHi": 0.9999999999999999,
+      "passHatK": 1,
+      "coverage": 1,
+      "validRuns": 33,
+      "errorRuns": 0
+    },
+    {
+      "config": "lazy",
+      "label": "+ lazy schemas",
+      "passRate": 1,
+      "wilsonLo": 0.8957300009841286,
+      "wilsonHi": 0.9999999999999999,
+      "passHatK": 1,
+      "coverage": 1,
+      "validRuns": 33,
+      "errorRuns": 0
+    },
+    {
+      "config": "compact",
+      "label": "+ compaction",
+      "passRate": 1,
+      "wilsonLo": 0.8957300009841286,
+      "wilsonHi": 0.9999999999999999,
+      "passHatK": 1,
+      "coverage": 1,
+      "validRuns": 33,
+      "errorRuns": 0
+    },
+    {
+      "config": "full",
+      "label": "all combined",
+      "passRate": 0.9090909090909091,
+      "wilsonLo": 0.7642739420848934,
+      "wilsonHi": 0.9685960587203024,
+      "passHatK": 0.9090909090909091,
+      "coverage": 1,
+      "validRuns": 33,
+      "errorRuns": 0
+    }
+  ],
+  "pairedVsBaseline": [
+    {
+      "config": "budget",
+      "label": "+ context budget",
+      "n": 33,
+      "mcnemar": {
+        "b": 0,
+        "c": 1,
+        "p": 1,
+        "test": "exact"
+      },
+      "tokenDifference": {
+        "mean": -30190.21212121212,
+        "lo": -75647.3909090909,
+        "hi": 548.4916666666649
+      },
+      "mde": 57147.611544981315
+    },
+    {
+      "config": "subagent",
+      "label": "+ subagent tool",
+      "n": 33,
+      "mcnemar": {
+        "b": 2,
+        "c": 0,
+        "p": 0.5,
+        "test": "exact"
+      },
+      "tokenDifference": {
+        "mean": -29428,
+        "lo": -75606.95075757576,
+        "hi": 1991.8704545454477
+      },
+      "mde": 58876.85204654791
+    },
+    {
+      "config": "lazy",
+      "label": "+ lazy schemas",
+      "n": 33,
+      "mcnemar": {
+        "b": 2,
+        "c": 0,
+        "p": 0.5,
+        "test": "exact"
+      },
+      "tokenDifference": {
+        "mean": -21131.78787878788,
+        "lo": -62721.96742424242,
+        "hi": 5913.878787878785
+      },
+      "mde": 52203.940610589
+    },
+    {
+      "config": "compact",
+      "label": "+ compaction",
+      "n": 33,
+      "mcnemar": {
+        "b": 2,
+        "c": 0,
+        "p": 0.5,
+        "test": "exact"
+      },
+      "tokenDifference": {
+        "mean": -38401.09090909091,
+        "lo": -89634.78333333333,
+        "hi": -3278.8651515151523
+      },
+      "mde": 64503.62686501563
+    },
+    {
+      "config": "full",
+      "label": "all combined",
+      "n": 33,
+      "mcnemar": {
+        "b": 0,
+        "c": 1,
+        "p": 1,
+        "test": "exact"
+      },
+      "tokenDifference": {
+        "mean": -34414.48484848485,
+        "lo": -80999.59924242424,
+        "hi": -2630.9484848484867
+      },
+      "mde": 58767.8679034793
+    }
+  ],
+  "factors": [
+    {
+      "id": "baseline",
+      "label": "baseline",
+      "meanTokens": 57867.757575757576,
+      "meanSteps": 9.545454545454545,
+      "tokensPerStep": 6062.3365079365085
+    },
+    {
+      "id": "budget",
+      "label": "+ context budget",
+      "meanTokens": 27677.545454545456,
+      "meanSteps": 11.393939393939394,
+      "tokensPerStep": 2429.146276595745
+    },
+    {
+      "id": "subagent",
+      "label": "+ subagent tool",
+      "meanTokens": 28439.757575757576,
+      "meanSteps": 7.909090909090909,
+      "tokensPerStep": 3595.8314176245212
+    },
+    {
+      "id": "lazy",
+      "label": "+ lazy schemas",
+      "meanTokens": 36735.969696969696,
+      "meanSteps": 9.757575757575758,
+      "tokensPerStep": 3764.866459627329
+    },
+    {
+      "id": "compact",
+      "label": "+ compaction",
+      "meanTokens": 19466.666666666668,
+      "meanSteps": 8.575757575757576,
+      "tokensPerStep": 2269.964664310954
+    },
+    {
+      "id": "full",
+      "label": "all combined",
+      "meanTokens": 23453.272727272728,
+      "meanSteps": 11.696969696969697,
+      "tokensPerStep": 2005.0725388601036
+    }
+  ],
+  "composition": {
+    "baseline": 57867.757575757576,
+    "lazy": 36735.969696969696,
+    "compact": 19466.666666666668,
+    "full": 23453.272727272728,
+    "additive": -1665.1212121212156,
+    "multiplicative": 22149.35217903416,
+    "actual": 23453.272727272728,
+    "additiveResidual": -25118.393939393944,
+    "multiplicativeError": -0.055596528612499384
+  }
+}
