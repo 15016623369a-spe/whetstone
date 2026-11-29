@@ -262,16 +262,17 @@ export interface CompositionCheck {
 
 export function compositionCheck(aggregates: readonly Aggregate[]): CompositionCheck | undefined {
   const byId = new Map(aggregates.map((aggregate) => [aggregate.ablationId, aggregate]))
+  // A configuration that was filtered out, or whose runs all errored, still has
+  // an entry in the aggregate list — with zero runs and a mean of zero. Comparing
+  // against those produces a confident, meaningless composition block, which is
+  // exactly the failure mode this whole project is about. Require real data.
+  const usable = (aggregate: Aggregate | undefined): aggregate is Aggregate =>
+    aggregate !== undefined && aggregate.validRuns > 0 && aggregate.meanSteps > 0
   const baseline = byId.get('baseline')
   const lazy = byId.get('lazy')
   const compact = byId.get('compact')
   const full = byId.get('full')
-  if (
-    baseline === undefined ||
-    lazy === undefined ||
-    compact === undefined ||
-    full === undefined
-  ) {
+  if (!usable(baseline) || !usable(lazy) || !usable(compact) || !usable(full)) {
     return undefined
   }
 

@@ -168,3 +168,43 @@ test('the factor split separates steps from tokens per step', () => {
 test('stdev is the sample standard deviation', () => {
   assert.ok(Math.abs(stdev([2, 4, 4, 4, 5, 5, 7, 9]) - 2.13809) < 1e-4)
 })
+
+test('composition is undefined unless all four configurations really ran', () => {
+  const base = (ablationId: string, tokens: number, steps: number): Aggregate =>
+    ({
+      ablationId,
+      label: ablationId,
+      hypothesis: '',
+      byTier: {
+        1: { tasks: 1, eligible: 1, runs: 1, passes: 1, passHatK: 1 },
+        2: { tasks: 0, eligible: 0, runs: 0, passes: 0, passHatK: 0 },
+        3: { tasks: 0, eligible: 0, runs: 0, passes: 0, passHatK: 0 },
+      },
+      runs: steps > 0 ? 1 : 0,
+      validRuns: steps > 0 ? 1 : 0,
+      errorRuns: 0,
+      passes: steps > 0 ? 1 : 0,
+      passRate: steps > 0 ? 1 : 0,
+      passHatK: steps > 0 ? 1 : 0,
+      coverage: steps > 0 ? 1 : 0,
+      meanSteps: steps,
+      meanToolCalls: steps,
+      meanInputTokens: tokens,
+      meanOutputTokens: 0,
+      meanPeakContextTokens: 0,
+      meanDurationMs: 0,
+      compactions: 0,
+      contextTrims: 0,
+      subagents: 0,
+      errors: 0,
+      exhausted: 0,
+    }) as Aggregate
+
+  const full = [base('baseline', 100, 5), base('lazy', 140, 6), base('compact', 80, 4), base('full', 100, 6)]
+  assert.ok(compositionCheck(full) !== undefined)
+
+  // `--config full` leaves the other three at zero runs; a composition block
+  // built from those would be a confident lie.
+  const partial = [base('baseline', 0, 0), base('lazy', 0, 0), base('compact', 0, 0), base('full', 100, 6)]
+  assert.equal(compositionCheck(partial), undefined)
+})

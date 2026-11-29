@@ -385,6 +385,12 @@ function renderStats(stats: StatsReport): string {
   lines.push('  factors (input tokens ≈ steps × tokens per step)')
   lines.push('    config              tokens   steps   tok/step')
   for (const row of stats.factors) {
+    // A configuration with no usable run has no factors to report. Printing 0
+    // would look like a measurement.
+    if (row.meanSteps === 0) {
+      lines.push(`    ${row.label.padEnd(18)}${'—'.padStart(7)}  (no usable runs)`)
+      continue
+    }
     lines.push(
       `    ${row.label.padEnd(18)}${Math.round(row.meanTokens).toLocaleString().padStart(7)}` +
         `  ${row.meanSteps.toFixed(2).padStart(6)}` +
