@@ -256,9 +256,31 @@ itself.
 
 ### Results
 
-Two models, two suites. Raw output in [`docs/`](docs/), one directory per model.
+> **⚠️ Everything in this section predates the 2026-11-29 re-run and is withdrawn.**
+> Three defects were found in the instrument after these numbers were taken — a
+> compaction mark that permanently hid the system prompt, a grader that scored
+> `node --test` exit code alone (so `process.exit(0)` in the implementation
+> passed), and error runs averaged into the token means — and the re-run changed
+> the conclusions rather than the decimals.
+>
+> **Current results:** [`docs/rerun-2026-11-29/`](docs/rerun-2026-11-29/) ·
+> [`by-tier.md`](docs/rerun-2026-11-29/by-tier.md) ·
+> [`t3-n10.md`](docs/rerun-2026-11-29/t3-n10.md)
+>
+> **What survived, on 264 runs and 0 infrastructure errors:** the variable that
+> decides whether the hardest task is solved is not which components are
+> combined, but whether context is *evicted*. The same compaction logic scores
+> **10/10 with a 12k trim budget and 0/10 with 2.5k** (Fisher p = 1.1e-5), while
+> lazy schemas change nothing about success (10/10 vs 9/10, p = 1.00) and only
+> add ~9% tokens. Trimming is also *more expensive*: 0/10 costs 120,370 tokens
+> against 71,461 for 10/10, because the drop marker tells the model to re-read
+> what it lost, and re-reading is what exhausts the budget.
+>
+> For the full derivation, including the two attributions that were refuted
+> along the way, see [`docs/lab-notebook.md`](docs/lab-notebook.md); for the
+> narrative version, [`docs/story.md`](docs/story.md).
 
-#### `glm-4-air` — tier 3 (2 tasks × 6 configurations × 3 trials = 36 runs)
+#### v0.1 · superseded — `glm-4-air` — tier 3 (2 tasks × 6 configurations × 3 trials = 36 runs)
 
 | configuration | pass^3 | trials | tools/run | peak context |
 |---|---|---|---|---|
@@ -280,7 +302,7 @@ So `multi-bug-b` defeated the model rather than the harness, and the `50%` is
 one task passing entirely averaged with another failing entirely. The only
 signal lives in `multi-bug-a`.
 
-#### `deepseek-chat` — the original suite (9 × T1, 2 × T2, 180 runs)
+#### v0.1 · superseded — `deepseek-chat` — the original suite (9 × T1, 2 × T2, 180 runs)
 
 | configuration | pass^3 | input tok | Δ input | est. $/task |
 |---|---|---|---|---|
