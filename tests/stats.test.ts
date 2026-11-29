@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import {
   compareConfigs,
   compositionCheck,
+  fisherExact,
   factorRows,
   mcnemar,
   minimumDetectableEffect,
@@ -207,4 +208,14 @@ test('composition is undefined unless all four configurations really ran', () =>
   // built from those would be a confident lie.
   const partial = [base('baseline', 0, 0), base('lazy', 0, 0), base('compact', 0, 0), base('full', 100, 6)]
   assert.equal(compositionCheck(partial), undefined)
+})
+
+test('fisher exact matches the hand-computed 2x2 p-values', () => {
+  // 10/10 against 0/10 is as clean as a 2x2 gets; the two-sided tail is 2/C(20,10).
+  assert.ok(fisherExact(10, 0, 0, 10) < 1e-4)
+  assert.ok(Math.abs(fisherExact(10, 0, 10, 0) - 1) < 1e-12, 'identical rows carry no signal')
+  // 9/10 against 3/10: the value that decides whether lazy schemas matter.
+  assert.ok(Math.abs(fisherExact(9, 1, 3, 7) - 0.0198) < 1e-3)
+  // 3/10 against 0/10 must not be significant, however tempting the direction.
+  assert.ok(fisherExact(3, 7, 0, 10) > 0.1)
 })

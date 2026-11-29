@@ -65,6 +65,59 @@ export function mcnemar(b: number, c: number): McNemarResult {
   return { b, c, p: Math.min(1, (2 * tail) / 2 ** n), test: 'exact' }
 }
 
+/**
+ * Fisher's exact test on a 2×2 of successes and failures.
+ *
+ * This, not McNemar, is the right test when the two configurations were run as
+ * independent trials. McNemar needs a meaningful pairing — the same task under
+ * both configurations — and pairing run #3 of A with run #3 of B is arbitrary:
+ * b and c, and therefore p, depend on an alignment that carries no information.
+ *
+ * Both tests are reported because the matrix genuinely has a blocking structure
+ * (each task appears in every configuration), and a reviewer is entitled to ask
+ * for the paired view. But the headline p comes from here.
+ */
+export function fisherExact(
+  passA: number,
+  failA: number,
+  passB: number,
+  failB: number,
+): number {
+  const rowOne = passA + failA
+  const rowTwo = passB + failB
+  const columnOne = passA + passB
+  const total = rowOne + rowTwo
+  if (total === 0 || rowOne === 0 || rowTwo === 0 || columnOne === 0) return 1
+
+  const probability = (x: number): number => {
+    const a = x
+    const c = columnOne - a
+    if (a < 0 || c < 0 || a > rowOne || c > rowTwo) return 0
+    const log =
+      logFactorial(rowOne) + logFactorial(rowTwo) - logFactorial(a) - logFactorial(rowOne - a) -
+      logFactorial(c) - logFactorial(rowTwo - c) - (logFactorial(total) - logFactorial(columnOne) - logFactorial(total - columnOne))
+    return Math.exp(log)
+  }
+
+  const observed = probability(passA)
+  let total2 = 0
+  const low = Math.max(0, columnOne - rowTwo)
+  const high = Math.min(rowOne, columnOne)
+  for (let x = low; x <= high; x += 1) {
+    const p = probability(x)
+    if (p <= observed * (1 + 1e-12)) total2 += p
+  }
+  return Math.min(1, total2)
+}
+
+const LOG_FACTORIAL: number[] = [0]
+function logFactorial(n: number): number {
+  for (let i = LOG_FACTORIAL.length; i <= n; i += 1) {
+    LOG_FACTORIAL[i] = (LOG_FACTORIAL[i - 1] as number) + Math.log(i)
+  }
+  return LOG_FACTORIAL[n] as number
+}
+
 /** mulberry32: small, seeded, good enough for resampling. */
 function seeded(seed: number): () => number {
   let a = seed >>> 0
@@ -167,6 +220,8 @@ export interface PairedComparison {
   /** Pairs present in both configurations after error runs are dropped. */
   n: number
   mcnemar: McNemarResult
+  /** Fisher exact on the independent success counts — the headline p. */
+  fisher: number
   /** Mean tokens of `a` minus mean tokens of `b`, per pair. */
   tokenDifference: { mean: number; lo: number; hi: number }
   /** Smallest token difference this many pairs could detect. */
@@ -211,6 +266,7 @@ export function compareConfigs(
   return {
     n: tokenDifferences.length,
     mcnemar: test,
+    fisher: fisherExact(both + aOnly, neither + bOnly, both + bOnly, neither + aOnly),
     tokenDifference: { mean: boot.mean, lo: boot.lo, hi: boot.hi },
     mde: minimumDetectableEffect(tokenDifferences),
   }

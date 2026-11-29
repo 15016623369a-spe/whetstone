@@ -280,9 +280,10 @@ async function commandEval(flags: Flags): Promise<number> {
 }
 
 function renderSuccessTable(aggregates: readonly Aggregate[], trials: number): string {
+  const width = Math.max(18, ...aggregates.map((a) => a.label.length)) + 2
   const rows = aggregates.map(
     (a) =>
-      `  ${a.label.padEnd(18)} pass^${trials}: ${(a.passHatK * 100).toFixed(0).padStart(3)}%` +
+      `  ${a.label.padEnd(width)} pass^${trials}: ${(a.passHatK * 100).toFixed(0).padStart(3)}%` +
       `   trials: ${String(a.passes).padStart(2)}/${String(a.validRuns).padEnd(2)}` +
       (a.errorRuns === 0 ? '' : ` (+${a.errorRuns} dropped)`) +
       `   peak ctx: ${Math.round(a.meanPeakContextTokens).toLocaleString().padStart(6)}` +
@@ -314,6 +315,7 @@ interface StatsReport {
     label: string
     n: number
     mcnemar: { b: number; c: number; p: number; test: string }
+    fisher: number
     tokenDifference: { mean: number; lo: number; hi: number }
     mde: number
   }[]
@@ -377,6 +379,14 @@ function pValue(value: number): string {
 
 function renderStats(stats: StatsReport): string {
   const lines: string[] = []
+  // Labels grew past the hard-coded column width when the trim arms were added.
+  const width =
+    Math.max(
+      18,
+      ...stats.success.map((row) => row.label.length),
+      ...stats.pairedVsBaseline.map((row) => row.label.length),
+      ...stats.factors.map((row) => row.label.length),
+    ) + 2
   lines.push(
     `statistics — Wilson 95% CI on success; cost and success paired by task × trial ` +
       `(${stats.usable}/${stats.runs} usable, ${stats.errors} dropped as infrastructure errors)`,
@@ -386,21 +396,21 @@ function renderStats(stats: StatsReport): string {
   lines.push('    config            pass%     95% CI            coverage')
   for (const row of stats.success) {
     lines.push(
-      `    ${row.label.padEnd(18)}${percent(row.passRate).padStart(6)}   ` +
+      `    ${row.label.padEnd(width)}${percent(row.passRate).padStart(6)}   ` +
         `[${percent(row.wilsonLo)}, ${percent(row.wilsonHi)}]`.padEnd(18) +
         `  ${percent(row.coverage)}`,
     )
   }
   lines.push('')
   lines.push('  cost vs baseline (paired by task × trial; positive = more expensive)')
-  lines.push('    config             Δ tokens   95% CI                     p       MDE     n')
+  lines.push('    config             Δ tokens   95% CI                   p(Fisher)   MDE     n')
   for (const row of stats.pairedVsBaseline) {
     const diff = row.tokenDifference
     lines.push(
-      `    ${row.label.padEnd(18)}${signed(diff.mean).padStart(9)}   ` +
+      `    ${row.label.padEnd(width)}${signed(diff.mean).padStart(9)}   ` +
         `[${signed(diff.lo)}, ${signed(diff.hi)}]`.padEnd(24) +
-        `  ${pValue(row.mcnemar.p).padStart(7)}` +
-        `  ${Math.round(row.mde).toLocaleString().padStart(6)}  ${row.n}`,
+        `  ${pValue(row.fisher).padStart(10)}` +
+        `  ${(Number.isNaN(row.mde) ? '—' : Math.round(row.mde).toLocaleString()).padStart(6)}  ${row.n}`,
     )
   }
   lines.push('')
@@ -410,11 +420,11 @@ function renderStats(stats: StatsReport): string {
     // A configuration with no usable run has no factors to report. Printing 0
     // would look like a measurement.
     if (row.meanSteps === 0) {
-      lines.push(`    ${row.label.padEnd(18)}${'—'.padStart(7)}  (no usable runs)`)
+      lines.push(`    ${row.label.padEnd(width)}${'—'.padStart(7)}  (no usable runs)`)
       continue
     }
     lines.push(
-      `    ${row.label.padEnd(18)}${Math.round(row.meanTokens).toLocaleString().padStart(7)}` +
+      `    ${row.label.padEnd(width)}${Math.round(row.meanTokens).toLocaleString().padStart(7)}` +
         `  ${row.meanSteps.toFixed(2).padStart(6)}` +
         `  ${Math.round(row.tokensPerStep).toLocaleString().padStart(8)}`,
     )
