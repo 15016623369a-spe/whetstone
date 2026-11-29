@@ -3,3 +3,6 @@ runs/
 .npm-cache/
 *.log
 .DS_Store
+
+.env
+.env.local
