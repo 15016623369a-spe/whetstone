@@ -267,7 +267,8 @@ itself.
 > [`by-tier.md`](docs/rerun-2026-11-29/by-tier.md) ·
 > [`t3-n10.md`](docs/rerun-2026-11-29/t3-n10.md)
 >
-> **What survived, on 264 runs and 0 infrastructure errors:** the variable that
+> **What survived — 264 matrix runs plus a 40-run n=10 confirmation, 0
+> infrastructure errors:** the variable that
 > decides whether the hardest task is solved is not which components are
 > combined, but whether context is *evicted*. The same compaction logic scores
 > **10/10 with a 12k trim budget and 0/10 with 2.5k** (Fisher p = 1.1e-5), while
