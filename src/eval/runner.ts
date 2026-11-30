@@ -105,6 +105,43 @@ export const ABLATIONS: Ablation[] = [
       compaction: THRESHOLD,
     },
   },
+
+  // The next two exist because `full` versus `compact` changed two things at
+  // once, and the difference was attributed to the wrong one.
+  //
+  // `compact` runs with a 12,000-token trim budget and never trims at all
+  // (`contextTrims = 0`), so it is really "compaction, no trimming". `full` uses
+  // 2,500 and trims heavily. Comparing them while calling the result an effect
+  // of lazy schemas assumes the trim did nothing, and nothing tested that
+  // assumption. Each arm below moves only the trim.
+  {
+    id: 'compact-tight',
+    label: '+ compaction, 2.5k trim',
+    hypothesis:
+      'If aggressive trimming is what breaks the hardest task, compaction with a 2.5k trim fails where compaction with 12k passes.',
+    compactor: 'extractive',
+    context: 'default',
+    overrides: {
+      toolSchemaMode: 'eager',
+      contextMode: 'budgeted',
+      contextBudgetTokens: 2_500,
+      compaction: THRESHOLD,
+    },
+  },
+  {
+    id: 'full-loose',
+    label: 'all combined, 12k trim',
+    hypothesis:
+      'If the trim rather than the lazy schemas is what breaks "all combined", relaxing it to 12k restores the task.',
+    compactor: 'extractive',
+    context: 'default',
+    overrides: {
+      toolSchemaMode: 'lazy',
+      contextMode: 'budgeted',
+      contextBudgetTokens: 12_000,
+      compaction: THRESHOLD,
+    },
+  },
 ]
 
 export interface TrialOutcome {
@@ -143,6 +180,17 @@ export interface RunMatrixOptions {
   providerFactory: (context: { task: TaskSpec; ablation: Ablation; trial: number }) => LlmProvider
   model: string
   onProgress?: (message: string) => void
+  /**
+   * Override the per-tier step allowance (24 for T1/T2, 45 for T3).
+   *
+   * The default was chosen by feel. A run that stops at exactly the allowance is
+   * not measuring whether the harness can do the task, it is measuring where the
+   * budget line was drawn — so the line has to be movable and the result has to
+   * say where it was.
+   */
+  maxStepsPerTurn?: number
+  /** Override the per-tier tool-call allowance (80 for T1/T2, 160 for T3). */
+  toolCalls?: number
 }
 
 export async function runMatrix(options: RunMatrixOptions): Promise<TrialOutcome[]> {
@@ -245,10 +293,10 @@ async function runTrial(
         // budget that cuts it short would look like a harness failure.
         budget: {
           ...DEFAULT_BUDGET,
-          toolCalls: task.tier === 3 ? 160 : 80,
+          toolCalls: options.toolCalls ?? (task.tier === 3 ? 160 : 80),
           inputTokens: task.tier === 3 ? 2_000_000 : 600_000,
         },
-        maxStepsPerTurn: task.tier === 3 ? 45 : 24,
+        maxStepsPerTurn: options.maxStepsPerTurn ?? (task.tier === 3 ? 45 : 24),
         enableSubagent: ablation.subagent === true,
       },
     })
@@ -292,9 +340,11 @@ async function runTrial(
 
 export interface TierStats {
   tasks: number
+  /** Tasks with a full set of usable trials — the only ones `passHatK` can use. */
+  eligible: number
   runs: number
   passes: number
-  /** Fraction of tasks in this tier where every trial passed. */
+  /** Fraction of eligible tasks in this tier where every trial passed. */
   passHatK: number
 }
 
@@ -304,11 +354,17 @@ export interface Aggregate {
   hypothesis: string
   /** Success broken down by context pressure, which is where configurations differ. */
   byTier: Record<TaskTier, TierStats>
+  /** Every trial that was attempted, including the ones that never reached the model. */
   runs: number
+  /** Trials that produced a result. All the statistics below use only these. */
+  validRuns: number
+  errorRuns: number
   passes: number
   passRate: number
-  /** Fraction of tasks where every trial passed. */
+  /** Fraction of tasks where every usable trial passed. */
   passHatK: number
+  /** Fraction of tasks that had a full set of usable trials. */
+  coverage: number
   meanSteps: number
   meanToolCalls: number
   meanInputTokens: number
@@ -340,9 +396,20 @@ export function aggregate(
   const tiers: TaskTier[] = [1, 2, 3]
 
   return ablations.map((ablation) => {
-    const runs = outcomes.filter((o) => o.ablationId === ablation.id)
+    const attempted = outcomes.filter((o) => o.ablationId === ablation.id)
+    // A run that never reached the model says nothing about the harness.
+    //
+    // Counting its zero tokens in the mean and its failure in the pass rate is
+    // how a transient 429 becomes "compaction saves 69%": the baseline keeps
+    // its long runs while the other configurations keep their crashes. Drops,
+    // not imputation — and `coverage` makes the drop visible.
+    const runs = attempted.filter((o) => o.error === undefined)
 
-    const byTier: Record<TaskTier, TierStats> = { 1: { tasks: 0, runs: 0, passes: 0, passHatK: 0 }, 2: { tasks: 0, runs: 0, passes: 0, passHatK: 0 }, 3: { tasks: 0, runs: 0, passes: 0, passHatK: 0 } }
+    const byTier: Record<TaskTier, TierStats> = {
+      1: { tasks: 0, eligible: 0, runs: 0, passes: 0, passHatK: 0 },
+      2: { tasks: 0, eligible: 0, runs: 0, passes: 0, passHatK: 0 },
+      3: { tasks: 0, eligible: 0, runs: 0, passes: 0, passHatK: 0 },
+    }
     for (const tier of tiers) {
       const tierRuns = runs.filter((r) => r.tier === tier)
       const perTask = new Map<string, TrialOutcome[]>()
@@ -351,14 +418,14 @@ export function aggregate(
         list.push(run)
         perTask.set(run.taskId, list)
       }
-      const solved = [...perTask.values()].filter(
-        (list) => list.length === trials && list.every((r) => r.pass),
-      ).length
+      const eligible = [...perTask.values()].filter((list) => list.length === trials)
+      const solved = eligible.filter((list) => list.every((r) => r.pass)).length
       byTier[tier] = {
         tasks: perTask.size,
+        eligible: eligible.length,
         runs: tierRuns.length,
         passes: tierRuns.filter((r) => r.pass).length,
-        passHatK: perTask.size === 0 ? 0 : solved / perTask.size,
+        passHatK: eligible.length === 0 ? 0 : solved / eligible.length,
       }
     }
     const byTask = new Map<string, TrialOutcome[]>()
@@ -367,19 +434,22 @@ export function aggregate(
       list.push(run)
       byTask.set(run.taskId, list)
     }
-    const solvedEveryTime = [...byTask.values()].filter(
-      (list) => list.length === trials && list.every((r) => r.pass),
-    ).length
+    const eligibleTasks = [...byTask.values()].filter((list) => list.length === trials)
+    const solvedEveryTime = eligibleTasks.filter((list) => list.every((r) => r.pass)).length
+    const passes = runs.filter((r) => r.pass).length
 
     return {
       ablationId: ablation.id,
       label: ablation.label,
       hypothesis: ablation.hypothesis,
       byTier,
-      runs: runs.length,
-      passes: runs.filter((r) => r.pass).length,
-      passRate: runs.length === 0 ? 0 : runs.filter((r) => r.pass).length / runs.length,
-      passHatK: byTask.size === 0 ? 0 : solvedEveryTime / byTask.size,
+      runs: attempted.length,
+      validRuns: runs.length,
+      errorRuns: attempted.length - runs.length,
+      passes,
+      passRate: runs.length === 0 ? 0 : passes / runs.length,
+      passHatK: eligibleTasks.length === 0 ? 0 : solvedEveryTime / eligibleTasks.length,
+      coverage: byTask.size === 0 ? 0 : eligibleTasks.length / byTask.size,
       meanSteps: mean(runs.map((r) => r.steps)),
       meanToolCalls: mean(runs.map((r) => r.toolCalls)),
       meanInputTokens: mean(runs.map((r) => r.inputTokens)),
@@ -389,7 +459,7 @@ export function aggregate(
       compactions: runs.reduce((sum, r) => sum + r.compactions, 0),
       contextTrims: runs.reduce((sum, r) => sum + r.contextTrims, 0),
       subagents: runs.reduce((sum, r) => sum + r.subagents, 0),
-      errors: runs.filter((r) => r.error !== undefined).length,
+      errors: attempted.filter((r) => r.error !== undefined).length,
       exhausted: runs.filter((r) => r.stopKind === 'no-progress' || r.stopKind === 'budget')
         .length,
     }

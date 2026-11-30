@@ -54,16 +54,25 @@ export function renderMarkdown(
 
   lines.push('## Success')
   lines.push('')
-  lines.push('| configuration | pass^' + String(meta.trials) + ' | trials passed | errors |')
-  lines.push('|---|---|---|---|')
+  lines.push(
+    '| configuration | pass^' + String(meta.trials) + ' | passed / usable | task coverage | errors |',
+  )
+  lines.push('|---|---|---|---|---|')
   for (const row of aggregates) {
     lines.push(
-      `| ${row.label} | **${pct(row.passHatK)}** | ${row.passes}/${row.runs} | ${row.errors} |`,
+      `| ${row.label} | **${pct(row.passHatK)}** | ${row.passes}/${row.validRuns} | ` +
+        `${pct(row.coverage)} | ${row.errors} |`,
     )
   }
   lines.push('')
   lines.push(
     '> `pass^k` counts a task only when **every** trial passed. A single lucky run is not a capability.',
+  )
+  lines.push(
+    '> A run that never reached the model is **excluded** from every pass rate and mean here, ' +
+      'not scored as a failure: its zero tokens would otherwise be indistinguishable from a saving. ' +
+      '`errors` and `task coverage` say how much was excluded; a coverage below 100% means the row ' +
+      'is not comparable with its neighbours.',
   )
   lines.push(
     '> `trims` / `compactions` count how often the intervention actually fired. A row where these are 0 ' +

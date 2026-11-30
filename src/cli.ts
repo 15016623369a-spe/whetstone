@@ -23,10 +23,15 @@ import type { Aggregate, TrialOutcome } from './eval/runner.ts'
 import { ABLATIONS, aggregate, runMatrix } from './eval/runner.ts'
 import { renderChartSvg, renderMarkdown } from './eval/report.ts'
 import { TASKS, taskById } from './eval/tasks.ts'
+import { compareConfigs, compositionCheck, factorRows, wilson } from './eval/stats.ts'
+import { loadDotEnv } from './env.ts'
 import { composition, createAgent } from './runtime.ts'
 import { RoutedScriptedProvider, ScriptedProvider, modelFromEnv, providerFromEnv } from './llm/provider.ts'
 import type { ScriptedTurn } from './llm/provider.ts'
 
+// Loaded before DATA_ROOT is computed, so `.env` can also point WHET_DATA at a
+// different volume. Existing environment variables always win — see env.ts.
+const dotenv = loadDotEnv()
 const DATA_ROOT = resolve(process.env.WHET_DATA ?? join(process.cwd(), 'runs'))
 
 function log(message: string): void {
@@ -137,6 +142,19 @@ async function commandEval(flags: Flags): Promise<number> {
   const modelSlug = model.replace(/[^a-zA-Z0-9.-]/g, '_')
   const outDir = resolve(flagString(flags, 'out') ?? join(DATA_ROOT, 'results', modelSlug))
 
+  const maxStepsRaw = flagString(flags, 'max-steps')
+  const maxSteps = maxStepsRaw === undefined ? undefined : Number(maxStepsRaw)
+  if (maxSteps !== undefined && (!Number.isInteger(maxSteps) || maxSteps <= 0)) {
+    log(`--max-steps must be a positive integer, got '${maxStepsRaw}'`)
+    return 1
+  }
+  const toolCallsRaw = flagString(flags, 'max-tool-calls')
+  const maxToolCalls = toolCallsRaw === undefined ? undefined : Number(toolCallsRaw)
+  if (maxToolCalls !== undefined && (!Number.isInteger(maxToolCalls) || maxToolCalls <= 0)) {
+    log(`--max-tool-calls must be a positive integer, got '${toolCallsRaw}'`)
+    return 1
+  }
+
   const includeHard = flags.flags.has('all-tasks')
   const tasks =
     taskFilter === undefined
@@ -151,17 +169,45 @@ async function commandEval(flags: Flags): Promise<number> {
 
   const harnessVersion = readPackageVersion()
   const commit = gitCommit()
+
+  // `--provider scripted` runs the whole matrix offline: same runner, same
+  // grading, same statistics, no spend. It exists to prove the plumbing before
+  // a paid sweep and to let a reviewer reproduce the pipeline without a key.
+  // Its numbers are synthetic and must never be quoted as results.
+  const providerName = flagString(flags, 'provider') ?? 'openai'
+  const scripted = providerName === 'scripted'
+  if (providerName !== 'openai' && !scripted) {
+    log(`unknown provider '${providerName}'. supported: openai (default), scripted`)
+    return 1
+  }
+  const modelName = scripted ? 'scripted-1' : model
+  if (scripted) {
+    log('!! --provider scripted: synthetic responses, for plumbing only, never for numbers')
+  }
+
   let provider
   try {
     provider = providerFromEnv()
   } catch (error) {
-    log((error as Error).message)
-    return 1
+    if (!scripted) {
+      log((error as Error).message)
+      // The key can come from two places, and "set HARNESS_API_KEY" does not say
+      // where either of them is. Name both, absolutely.
+      log(`looked for a key in the environment and in ${join(process.cwd(), '.env')}`)
+      return 1
+    }
+    provider = new ScriptedProvider([{ kind: 'text', text: '(scripted)' }])
   }
 
   log(`whetstone eval — ${tasks.length} tasks × ${ablations.length} configs × ${trials} trials`)
   log(`harness ${harnessVersion ?? '?'}@${commit ?? '?'}`)
-  log(`model: ${model}`)
+  log(`model: ${modelName}`)
+  if (maxSteps !== undefined || maxToolCalls !== undefined) {
+    log(
+      `budget override: max-steps=${maxSteps ?? 'tier default'} ` +
+        `max-tool-calls=${maxToolCalls ?? 'tier default'}`,
+    )
+  }
   log(`out:   ${outDir}`)
   log('')
 
@@ -172,8 +218,13 @@ async function commandEval(flags: Flags): Promise<number> {
     trials,
     workRoot: join(DATA_ROOT, 'work'),
     sessionRoot: join(DATA_ROOT, 'sessions'),
-    model,
-    providerFactory: () => providerFromEnv({ model }),
+    model: modelName,
+    ...(maxSteps === undefined ? {} : { maxStepsPerTurn: maxSteps }),
+    ...(maxToolCalls === undefined ? {} : { toolCalls: maxToolCalls }),
+    providerFactory: () =>
+      scripted
+        ? new ScriptedProvider([{ kind: 'text', text: '(scripted)' }])
+        : providerFromEnv({ model }),
     onProgress: (message) => log(message),
   })
   void provider
@@ -197,40 +248,214 @@ async function commandEval(flags: Flags): Promise<number> {
   }
 
   const aggregates = aggregate(recorded, ABLATIONS, trials)
+  const stats = buildStats(recorded, aggregates, trials)
 
   const meta = {
-    model,
+    model: modelName,
     trials,
     tasks: new Set(recorded.map((o) => o.taskId)).size,
     provider: 'openai-compatible',
     generatedAt: new Date().toISOString().slice(0, 19).replace('T', ' '),
     harnessVersion,
     commit,
+    ...(maxSteps === undefined ? {} : { maxSteps }),
   }
 
   writeFileSync(trialsPath, `${JSON.stringify(recorded, null, 2)}\n`, 'utf8')
   writeFileSync(join(outDir, 'summary.json'), `${JSON.stringify(aggregates, null, 2)}\n`, 'utf8')
   writeFileSync(join(outDir, 'report.md'), renderMarkdown(aggregates, recorded, meta), 'utf8')
   writeFileSync(join(outDir, 'chart.svg'), renderChartSvg(aggregates), 'utf8')
+  writeFileSync(join(outDir, 'stats.json'), `${JSON.stringify(stats, null, 2)}\n`, 'utf8')
 
   log('')
   log(renderSuccessTable(aggregates, trials))
   log('')
+  log(renderStats(stats))
+  log('')
   log(`wrote ${join(outDir, 'report.md')}`)
   log(`wrote ${join(outDir, 'chart.svg')}`)
+  log(`wrote ${join(outDir, 'stats.json')}`)
   log(`elapsed ${((Date.now() - started) / 1000).toFixed(0)}s`)
   return 0
 }
 
 function renderSuccessTable(aggregates: readonly Aggregate[], trials: number): string {
+  const width = Math.max(18, ...aggregates.map((a) => a.label.length)) + 2
   const rows = aggregates.map(
     (a) =>
-      `  ${a.label.padEnd(18)} pass^${trials}: ${(a.passHatK * 100).toFixed(0).padStart(3)}%` +
-      `   trials: ${String(a.passes).padStart(2)}/${a.runs}` +
+      `  ${a.label.padEnd(width)} pass^${trials}: ${(a.passHatK * 100).toFixed(0).padStart(3)}%` +
+      `   trials: ${String(a.passes).padStart(2)}/${String(a.validRuns).padEnd(2)}` +
+      (a.errorRuns === 0 ? '' : ` (+${a.errorRuns} dropped)`) +
       `   peak ctx: ${Math.round(a.meanPeakContextTokens).toLocaleString().padStart(6)}` +
       `   tools/run: ${a.meanToolCalls.toFixed(1)}`,
   )
   return ['success', ...rows].join('\n')
+}
+
+/* -------------------------------------------------------------- statistics -- */
+
+interface StatsReport {
+  trials: number
+  runs: number
+  usable: number
+  errors: number
+  success: {
+    config: string
+    label: string
+    passRate: number
+    wilsonLo: number
+    wilsonHi: number
+    passHatK: number
+    coverage: number
+    validRuns: number
+    errorRuns: number
+  }[]
+  pairedVsBaseline: {
+    config: string
+    label: string
+    n: number
+    mcnemar: { b: number; c: number; p: number; test: string }
+    fisher: number
+    tokenDifference: { mean: number; lo: number; hi: number }
+    mde: number
+  }[]
+  factors: ReturnType<typeof factorRows>
+  composition: ReturnType<typeof compositionCheck>
+}
+
+function buildStats(
+  outcomes: readonly TrialOutcome[],
+  aggregates: readonly Aggregate[],
+  trials: number,
+): StatsReport {
+  // Configuration minus baseline, so a positive delta reads as "more expensive",
+  // which is the direction every claim in the write-up is stated in.
+  const paired = ABLATIONS.filter((ablation) => ablation.id !== 'baseline').map((ablation) => {
+    const comparison = compareConfigs(outcomes, ablation.id, 'baseline')
+    if (comparison === undefined) return undefined
+    return { config: ablation.id, label: ablation.label, ...comparison }
+  })
+
+  return {
+    trials,
+    runs: outcomes.length,
+    usable: outcomes.filter((outcome) => outcome.error === undefined).length,
+    errors: outcomes.filter((outcome) => outcome.error !== undefined).length,
+    success: aggregates.map((row) => {
+      const interval = wilson(row.passes, row.validRuns)
+      return {
+        config: row.ablationId,
+        label: row.label,
+        passRate: interval.p,
+        wilsonLo: interval.lo,
+        wilsonHi: interval.hi,
+        passHatK: row.passHatK,
+        coverage: row.coverage,
+        validRuns: row.validRuns,
+        errorRuns: row.errorRuns,
+      }
+    }),
+    pairedVsBaseline: paired.filter((value): value is NonNullable<typeof value> => value !== undefined),
+    factors: factorRows(aggregates),
+    composition: compositionCheck(aggregates),
+  }
+}
+
+function signed(value: number): string {
+  // `Math.round(-0.4)` is `-0`, and `(-0).toLocaleString()` prints "-0", which
+  // reads like a real decrease of zero. Normalise it before formatting.
+  const rounded = Math.round(value)
+  const magnitude = Math.abs(Object.is(rounded, -0) ? 0 : rounded).toLocaleString()
+  return rounded < 0 ? `-${magnitude}` : `+${magnitude}`
+}
+
+function percent(value: number): string {
+  return `${(value * 100).toFixed(1)}%`
+}
+
+function pValue(value: number): string {
+  return value < 0.001 ? '<0.001' : value.toFixed(3)
+}
+
+function renderStats(stats: StatsReport): string {
+  const lines: string[] = []
+  // Labels grew past the hard-coded column width when the trim arms were added.
+  const width =
+    Math.max(
+      18,
+      ...stats.success.map((row) => row.label.length),
+      ...stats.pairedVsBaseline.map((row) => row.label.length),
+      ...stats.factors.map((row) => row.label.length),
+    ) + 2
+  lines.push(
+    `statistics — Wilson 95% CI on success; cost and success paired by task × trial ` +
+      `(${stats.usable}/${stats.runs} usable, ${stats.errors} dropped as infrastructure errors)`,
+  )
+  lines.push('')
+  lines.push('  success')
+  lines.push('    config            pass%     95% CI            coverage')
+  for (const row of stats.success) {
+    lines.push(
+      `    ${row.label.padEnd(width)}${percent(row.passRate).padStart(6)}   ` +
+        `[${percent(row.wilsonLo)}, ${percent(row.wilsonHi)}]`.padEnd(18) +
+        `  ${percent(row.coverage)}`,
+    )
+  }
+  lines.push('')
+  lines.push('  cost vs baseline (paired by task × trial; positive = more expensive)')
+  lines.push('    config             Δ tokens   95% CI                   p(Fisher)   MDE     n')
+  for (const row of stats.pairedVsBaseline) {
+    const diff = row.tokenDifference
+    lines.push(
+      `    ${row.label.padEnd(width)}${signed(diff.mean).padStart(9)}   ` +
+        `[${signed(diff.lo)}, ${signed(diff.hi)}]`.padEnd(24) +
+        `  ${pValue(row.fisher).padStart(10)}` +
+        `  ${(Number.isNaN(row.mde) ? '—' : Math.round(row.mde).toLocaleString()).padStart(6)}  ${row.n}`,
+    )
+  }
+  lines.push('')
+  lines.push('  factors (input tokens ≈ steps × tokens per step)')
+  lines.push('    config              tokens   steps   tok/step')
+  for (const row of stats.factors) {
+    // A configuration with no usable run has no factors to report. Printing 0
+    // would look like a measurement.
+    if (row.meanSteps === 0) {
+      lines.push(`    ${row.label.padEnd(width)}${'—'.padStart(7)}  (no usable runs)`)
+      continue
+    }
+    lines.push(
+      `    ${row.label.padEnd(width)}${Math.round(row.meanTokens).toLocaleString().padStart(7)}` +
+        `  ${row.meanSteps.toFixed(2).padStart(6)}` +
+        `  ${Math.round(row.tokensPerStep).toLocaleString().padStart(8)}`,
+    )
+  }
+  if (stats.composition !== undefined) {
+    const composition = stats.composition
+    lines.push('')
+    lines.push('  composition')
+    lines.push(
+      `    additive prediction   ${Math.round(composition.additive).toLocaleString().padStart(7)}   (the parts summed)`,
+    )
+    lines.push(
+      `    multiplicative        ${Math.round(composition.multiplicative).toLocaleString().padStart(7)}   (steps × tokens per step)`,
+    )
+    lines.push(`    measured              ${Math.round(composition.actual).toLocaleString().padStart(7)}`)
+    lines.push(
+      `    residual vs additive  ${signed(composition.additiveResidual).padStart(7)}   ` +
+        (composition.additiveResidual > 0
+          ? 'sub-additive: the parts compose better than the sum'
+          : 'super-additive: worse than the sum'),
+    )
+    lines.push(
+      `    multiplicative error  ${percent(composition.multiplicativeError).padStart(7)}   of the measured combination`,
+    )
+  }
+  lines.push('')
+  lines.push(
+    '  MDE = smallest difference this many pairs could detect at 80% power. ' +
+      'An effect below it is not "no effect", it is "not measurable with this design".',
+  )
+  return lines.join('\n')
 }
 
 /* ----------------------------------------------------------------- replay -- */
@@ -647,7 +872,7 @@ usage:
   whet replay <session-dir>        re-derive a session from its log
   whet sessions                    list recorded sessions
 
-env:
+env (a .env file in the working directory is read first; see .env.example):
   HARNESS_API_KEY    API key for the model provider
   HARNESS_BASE_URL   default https://api.deepseek.com/v1
   HARNESS_MODEL      default deepseek-chat (or pass --model)

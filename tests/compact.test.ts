@@ -3,6 +3,8 @@ import { test } from 'node:test'
 
 import { deriveConversation } from '../src/core/derive.ts'
 import type { SessionEvent } from '../src/core/events.ts'
+import { validateSystemPlacement } from '../src/core/validate.ts'
+import { assembleContext } from '../src/harness/context.ts'
 import { planCompaction, summarizeRange } from '../src/harness/compact.ts'
 import type { CompactionConfig } from '../src/harness/compact.ts'
 
@@ -280,4 +282,90 @@ test('no cut point in a parallel-call batch can orphan a result', () => {
     }
   }
   assert.ok(planned > 0, 'the property test never exercised a real plan')
+})
+
+/* ------------------------------------------- the system prompt is not history -- */
+
+/**
+ * The bug this guards against shipped once and was invisible in the results.
+ *
+ * `planCompaction` derived its start from "first event after the last covered
+ * seq", which on the first compaction is event 0 — the `system/message`. The
+ * projection then replaced the whole covered range with the summary, and
+ * `ensureSystemPrompt` returns the existing event instead of re-appending it, so
+ * the agent ran the rest of the session with no instructions at all. Every
+ * metric in the compaction row was measured against a harness that had silently
+ * deleted its own prompt.
+ */
+function withMark(events: SessionEvent[], plan: NonNullable<ReturnType<typeof planCompaction>>): SessionEvent[] {
+  return [
+    ...events,
+    {
+      seq: (events[events.length - 1]?.seq ?? -1) + 1,
+      at: 0,
+      type: 'compaction/mark',
+      covers: plan.covers,
+      summary: plan.summary,
+      approxTokensBefore: plan.approxTokensBefore,
+      approxTokensAfter: plan.approxTokensAfter,
+    },
+  ]
+}
+
+test('compaction never covers the system prompt', () => {
+  const events = singleLongTurn(16)
+  const plan = planCompaction(events, SEARCH_CONFIG, 10_000)
+  assert.ok(plan !== undefined)
+
+  const system = events.find((e) => e.type === 'system/message')
+  assert.ok(system !== undefined)
+  assert.ok(
+    plan.covers[0] > system.seq,
+    `the mark starts at #${plan.covers[0]} and would hide the system message at #${system.seq}`,
+  )
+})
+
+test('a real compaction keeps the system prompt in the assembled request', () => {
+  const events = singleLongTurn(16)
+  const plan = planCompaction(events, SEARCH_CONFIG, 10_000)
+  assert.ok(plan !== undefined)
+
+  const assembled = assembleContext({
+    events: withMark(events, plan),
+    tools: [],
+    mode: 'flat',
+    budgetTokens: 1_000_000,
+  })
+
+  const text = JSON.stringify(assembled.messages)
+  assert.ok(text.includes('[compacted context'), 'compaction should actually have happened')
+  assert.ok(text.includes('SYS'), 'the system prompt must survive compaction')
+  assert.equal(assembled.messages[0]?.role, 'system')
+})
+
+test('a mark that covers the system prompt still projects it', () => {
+  // Simulates a mark written before the planner skipped setup, or a third-party
+  // `Compactor` returning a wider range. `Compactor` is a pluggable seam, so the
+  // projection enforces the invariant itself instead of trusting every planner.
+  const events = singleLongTurn(8)
+  const system = events.find((e) => e.type === 'system/message')
+  const firstResult = events.find((e) => e.type === 'tool/result')
+  assert.ok(system !== undefined && firstResult !== undefined)
+
+  const legacy: SessionEvent = {
+    seq: events.length,
+    at: 0,
+    type: 'compaction/mark',
+    covers: [system.seq, firstResult.seq],
+    summary: 'summary',
+    approxTokensBefore: 1,
+    approxTokensAfter: 1,
+  }
+
+  const { messages } = deriveConversation([...events, legacy])
+  const first = messages[0]?.blocks[0]
+  assert.equal(messages[0]?.role, 'system', 'setup must be emitted even when covered')
+  assert.ok(first?.type === 'text' && first.text === 'SYS')
+  assert.equal(messages[1]?.role, 'user', 'the summary follows the prompt it cannot replace')
+  validateSystemPlacement(messages)
 })

@@ -351,6 +351,15 @@ export function providerFromEnv(env: ProviderEnv = {}): LlmProvider {
         'or run with --provider scripted to exercise the harness offline.',
     )
   }
+  // `.env.example` is meant to be copied, and a sweep that runs on the
+  // placeholder fails 198 times with the same 401 instead of once with a
+  // sentence. See docs/rerun.md.
+  if (apiKey.trim() === 'sk-replace-me') {
+    throw new Error(
+      'HARNESS_API_KEY is still the placeholder from .env.example. ' +
+        'Put a real key in .env (gitignored) or export HARNESS_API_KEY.',
+    )
+  }
   return new OpenAiCompatProvider({ baseUrl, apiKey })
 }
 

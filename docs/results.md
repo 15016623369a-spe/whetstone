@@ -1,3 +1,5 @@
+> **WITHDRAWN (2026-11-29).** This file is the `deepseek-chat` 180-run table from v0.1 and it is kept only as a record of what the instrument said before it was audited. Three defects invalidated it: a compaction mark that permanently hid the system prompt, a grader that accepted `node --test` exit code 0 from an implementation that can call `process.exit(0)`, and error runs averaged into the token means. Current results: [`rerun-2026-11-29/`](rerun-2026-11-29/) · derivation: [`lab-notebook.md`](lab-notebook.md)
+
 # Ablation results
 
 <sub>model `deepseek-chat` · provider `openai-compatible` · 10 tasks · 3 trials each · generated 2026-11-26 06:02:09</sub>

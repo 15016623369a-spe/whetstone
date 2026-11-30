@@ -117,8 +117,18 @@ export function planCompaction(
 
   const marks = events.filter(isCompactionMark)
   const alreadyCovered = marks.reduce((max, mark) => Math.max(max, mark.covers[1]), -1)
-  const startIndex = events.findIndex((event) => event.seq > alreadyCovered)
+  let startIndex = events.findIndex((event) => event.seq > alreadyCovered)
   if (startIndex < 0) return undefined
+
+  // The system prompt is setup, not conversation history.
+  //
+  // The loop writes it once, at the start of the run, and never rebuilds it
+  // (see `ensureSystemPrompt`). A mark that covered it would therefore hide the
+  // agent's instructions for the rest of the session — and invisibly, because
+  // the projection still looks well-formed and no event records the loss.
+  while (startIndex < events.length && events[startIndex]?.type === 'system/message') {
+    startIndex += 1
+  }
 
   const cutoff = events.length - config.keepRecentEvents
   if (cutoff <= startIndex) return undefined
