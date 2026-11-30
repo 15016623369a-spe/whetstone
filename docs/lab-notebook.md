@@ -224,7 +224,7 @@
 
 ## 第二部分 · RepoLedger：把运行时当作被审对象
 
-> 这一部分的详细版（含每条缺陷的代码位置与验证）在 repoledger 仓库的 [`docs/audit.md`](https://github.com/15016623369a-spe/repoledger/blob/fix/subagent-depth/docs/audit.md)。这里只留时间线和判断。
+> 这一部分的详细版（含每条缺陷的代码位置与验证）在 repoledger 仓库的 [`docs/lab-notebook.md`](https://github.com/15016623369a-spe/repoledger/blob/fix/subagent-depth/docs/lab-notebook.md)。这里只留时间线和判断。
 
 whetstone 的价值依赖被测量的运行时是真的。外审在 repoledger 里找到八个缺陷，其中四个直接打在它对外声称的机制上。修的顺序按"被拆穿的代价"排，不按代码好改程度排。
 
